@@ -1,18 +1,20 @@
 import { NextRequest } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
-import { getConfig, isAdmin, getUserPermessi, getListeValori } from "@/lib/config"
+import { getConfig, isAdmin, getUserPermessi, getListeValori, getAnnoAttivoName } from "@/lib/config"
 import {
   getBrancheDisponibili,
   getNextGirocontoIds,
   addGiroconto,
   updateGiroconto,
+  deleteGiroconto,
   validaDatiMovimento,
   ValidationError,
   StaleRowError,
   GirocontoConflictError,
   GirocontoNotFoundError,
 } from "@/lib/sheets"
+import { archiveNotaAllegati, parseAnnoFromFileName } from "@/lib/blob"
 import { logError } from "@/lib/logger"
 import { BRANCHE, Branca } from "@/types"
 
@@ -236,6 +238,99 @@ export async function PUT(req: NextRequest) {
     await logError({
       tipo: "Sheets",
       route: "PUT /api/giroconto",
+      branca: brancaLog,
+      utente,
+      messaggio: msg,
+      stack: e instanceof Error ? e.stack : undefined,
+    })
+    return errResponse(msg)
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  let brancaLog = ""
+  let utente: string | undefined
+
+  try {
+    const body = await req.json()
+    const { branca, rowNumber, idNota } = body as Record<string, unknown>
+
+    if (typeof branca !== "string" || !BRANCHE.includes(branca as Branca))
+      return errResponse("Branca non valida", 400)
+    brancaLog = branca
+
+    const auth = await checkWriteAuth(branca as Branca)
+    if (!auth) return errResponse("Non autorizzato", 401)
+    utente = auth.email
+
+    if (typeof rowNumber !== "number" || !Number.isInteger(rowNumber) || rowNumber < 1)
+      return errResponse("rowNumber non valido", 400)
+    if (typeof idNota !== "string" || !ID_NOTA_RE.test(idNota))
+      return errResponse("ID Nota non valido", 400)
+
+    const config = await getConfig()
+    if (!config.annoAttivo) return errResponse("Anno attivo non configurato")
+
+    const { ref, otherBranca, otherIdNota } = await deleteGiroconto(
+      config.annoAttivo,
+      {
+        branca: branca as Branca,
+        rowNumber,
+        expectedIdNota: idNota,
+      },
+      auth.email
+    )
+
+    let warning: string | undefined
+    try {
+      const spreadsheetName = await getAnnoAttivoName(config.annoAttivo)
+      const annoFolder = parseAnnoFromFileName(spreadsheetName)
+      if (annoFolder) {
+        const failed: string[] = []
+        for (const [b, id] of [
+          [ref.brancaP, ref.idNotaP],
+          [ref.brancaD, ref.idNotaD],
+        ] as [Branca, string][]) {
+          try {
+            await archiveNotaAllegati(annoFolder, b, id)
+          } catch (e) {
+            failed.push(id)
+            await logError({
+              tipo: "App",
+              route: "DELETE /api/giroconto",
+              branca: b,
+              utente: auth.email,
+              messaggio: `Spostamento allegati in cancellazioni fallito per ${id}`,
+              stack: e instanceof Error ? e.stack : undefined,
+            })
+          }
+        }
+        if (failed.length > 0) {
+          warning = `Giroconto eliminato, ma gli allegati (${failed.join(", ")}) non sono stati spostati nella cartella cancellazioni. Contatta l'amministratore.`
+        }
+      }
+    } catch (e) {
+      warning = `Giroconto eliminato, ma gli allegati (${ref.idNotaP}, ${ref.idNotaD}) non sono stati spostati nella cartella cancellazioni. Contatta l'amministratore.`
+      await logError({
+        tipo: "App",
+        route: "DELETE /api/giroconto",
+        branca: brancaLog,
+        utente: auth.email,
+        messaggio: `Impossibile determinare cartella anno per archiviazione allegati: ${e instanceof Error ? e.message : "errore"}`,
+        stack: e instanceof Error ? e.stack : undefined,
+      })
+    }
+
+    return Response.json({ success: true, ref, otherBranca, otherIdNota, warning })
+  } catch (e) {
+    if (e instanceof StaleRowError) return errResponse(e.message, 409)
+    if (e instanceof ValidationError) return errResponse(e.message, 400)
+    if (e instanceof GirocontoNotFoundError) return errResponse(e.message, 404)
+
+    const msg = e instanceof Error ? e.message : "Errore interno"
+    await logError({
+      tipo: "Sheets",
+      route: "DELETE /api/giroconto",
       branca: brancaLog,
       utente,
       messaggio: msg,

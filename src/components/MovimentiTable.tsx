@@ -242,8 +242,10 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
 
   const uscitaValue = findValore(liste.inOut, "Uscita")?.valore ?? "Uscita"
   const giroEditRef = modal === "edit" && selected ? parseGirocontoCodice(selected.codice) : null
+  const giroDeleteRef = modal === "delete" && selected ? parseGirocontoCodice(selected.codice) : null
   const isGiroAdd = modal === "giroconto-step2"
   const isGiroEdit = giroEditRef !== null
+  const isGiroDelete = giroDeleteRef !== null
   const isGiro = isGiroAdd || isGiroEdit
 
   useEffect(() => {
@@ -605,6 +607,24 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
     setSaving(true)
     setError(null)
     try {
+      if (isGiroDelete && giroDeleteRef) {
+        if (!selected.idNota) throw new Error("ID Nota mancante")
+        const res = await fetch("/api/giroconto", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ branca, rowNumber: selected.id, idNota: selected.idNota }),
+        })
+        if (!res.ok) throw new Error(await parseError(res, "Errore nell'eliminazione del giroconto"))
+        const data = await res.json().catch(() => ({}))
+        resetModalState()
+        refresh()
+        showToast(
+          `Eliminato giroconto: ${giroDeleteRef.idNotaP} (${giroDeleteRef.brancaP}) e ${giroDeleteRef.idNotaD} (${giroDeleteRef.brancaD})`
+        )
+        if (data.warning) window.alert(data.warning)
+        return
+      }
+
       const res = await fetch(`/api/movimenti/${branca}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -1309,22 +1329,64 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
       {/* Modal Delete */}
       {modal === "delete" && selected && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 dark:border-slate-700">
+          <div className={`bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full ${isGiroDelete ? "max-w-md" : "max-w-sm"} border border-slate-200 dark:border-slate-700`}>
             <div className="px-6 py-5">
               <div className="w-12 h-12 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
                 <span className="text-xl">🗑</span>
               </div>
-              <h2 className="font-semibold text-slate-800 dark:text-slate-100 mb-2 text-center">Elimina movimento</h2>
-              <p className="text-sm text-slate-600 dark:text-slate-300 text-center">
-                Sei sicuro di voler eliminare il movimento <strong>#{selected.numero}</strong>
-                {selected.note ? ` — "${selected.note}"` : ""}?
-              </p>
-              {selected.idNota && (
-                <p className="text-xs text-orange-600 dark:text-orange-400 text-center mt-1">
-                  Gli allegati verranno spostati nell&apos;archivio delle cancellazioni.
-                </p>
+              {isGiroDelete && giroDeleteRef ? (
+                <>
+                  <h2 className="font-semibold text-slate-800 dark:text-slate-100 mb-2 text-center">Elimina giroconto</h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 text-center">
+                    Sei sicuro di voler eliminare questo giroconto? Verranno cancellate <strong>entrambe</strong> le scritture collegate:
+                  </p>
+                  <div className="mt-3 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/50 p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-700 dark:text-slate-200">
+                        <strong>{giroDeleteRef.brancaP}</strong> · <span className="font-mono">{giroDeleteRef.idNotaP}</span>{" "}
+                        <span className="text-slate-400">(Uscita)</span>
+                      </span>
+                      <span className="font-semibold text-red-600 dark:text-red-400 tabular-nums whitespace-nowrap">
+                        −{fmt(selected.importo)} €
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-700 dark:text-slate-200">
+                        <strong>{giroDeleteRef.brancaD}</strong> · <span className="font-mono">{giroDeleteRef.idNotaD}</span>{" "}
+                        <span className="text-slate-400">(Entrata)</span>
+                      </span>
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                        +{fmt(selected.importo)} €
+                      </span>
+                    </div>
+                    {(selected.data || selected.note) && (
+                      <div className="pt-1.5 border-t border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400 truncate">
+                        {selected.data}{selected.note ? ` · "${selected.note}"` : ""}
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-orange-600 dark:text-orange-400 text-center mt-3">
+                    Gli eventuali allegati di entrambe le scritture verranno spostati nell&apos;archivio delle cancellazioni.
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-1.5">
+                    Entrambe le note verranno salvate nello storico cancellazioni.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="font-semibold text-slate-800 dark:text-slate-100 mb-2 text-center">Elimina movimento</h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 text-center">
+                    Sei sicuro di voler eliminare il movimento <strong>#{selected.numero}</strong>
+                    {selected.note ? ` — "${selected.note}"` : ""}?
+                  </p>
+                  {selected.idNota && (
+                    <p className="text-xs text-orange-600 dark:text-orange-400 text-center mt-1">
+                      Gli allegati verranno spostati nell&apos;archivio delle cancellazioni.
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2">La nota verrà salvata nello storico cancellazioni.</p>
+                </>
               )}
-              <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2">La nota verrà salvata nello storico cancellazioni.</p>
 
               {error && (
                 <div className="mt-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-700 rounded-lg px-3 py-2 text-sm text-red-700 dark:text-red-300">
@@ -1345,7 +1407,7 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
                 disabled={saving}
                 className="px-4 py-2 text-sm font-medium bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors shadow-sm"
               >
-                {saving ? "Eliminazione…" : "Elimina"}
+                {saving ? "Eliminazione…" : isGiroDelete ? "Elimina entrambe" : "Elimina"}
               </button>
             </div>
           </div>

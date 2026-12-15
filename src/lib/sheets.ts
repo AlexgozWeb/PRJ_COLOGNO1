@@ -356,29 +356,13 @@ export async function updateMovimento(
   })
 }
 
-export async function deleteMovimento(
+async function prepareDeleteShiftRanges(
   spreadsheetId: string,
   branca: Branca,
   rowNumber: number,
-  userEmail: string,
-  expectedIdNota?: string
-): Promise<void> {
+  movimenti: Movimento[]
+): Promise<{ range: string; values: unknown[][] }[]> {
   const sheets = getSheetsClient()
-
-  // La pagina può essere obsoleta: la riga deve ancora contenere la nota attesa
-  if (expectedIdNota) {
-    const check = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: `${branca}!J${rowNumber}`,
-    })
-    const current = (check.data.values?.[0]?.[0] ?? "").toString().trim()
-    if (current !== expectedIdNota) throw new StaleRowError()
-  }
-
-  // Se l'archiviazione fallisce la nota non viene toccata
-  await archiviaNota(spreadsheetId, branca, rowNumber, userEmail)
-
-  const movimenti = await getMovimenti(spreadsheetId, branca)
   const lastDataRow = movimenti.length > 0 ? movimenti[movimenti.length - 1].id : rowNumber
   const last = Math.max(lastDataRow, rowNumber)
 
@@ -404,14 +388,42 @@ export async function deleteMovimento(
     idBlock.push([8, 9, 10, 11, 12, 13].map(c => cell(src, c)))
   }
 
+  return [
+    { range: `${branca}!B${rowNumber}:H${last}`, values: dataBlock },
+    { range: `${branca}!J${rowNumber}:O${last}`, values: idBlock },
+  ]
+}
+
+export async function deleteMovimento(
+  spreadsheetId: string,
+  branca: Branca,
+  rowNumber: number,
+  userEmail: string,
+  expectedIdNota?: string
+): Promise<void> {
+  const sheets = getSheetsClient()
+
+  // La pagina può essere obsoleta: la riga deve ancora contenere la nota attesa
+  if (expectedIdNota) {
+    const check = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `${branca}!J${rowNumber}`,
+    })
+    const current = (check.data.values?.[0]?.[0] ?? "").toString().trim()
+    if (current !== expectedIdNota) throw new StaleRowError()
+  }
+
+  // Se l'archiviazione fallisce la nota non viene toccata
+  await archiviaNota(spreadsheetId, branca, rowNumber, userEmail)
+
+  const movimenti = await getMovimenti(spreadsheetId, branca)
+  const ranges = await prepareDeleteShiftRanges(spreadsheetId, branca, rowNumber, movimenti)
+
   await sheets.spreadsheets.values.batchUpdate({
     spreadsheetId,
     requestBody: {
       valueInputOption: "USER_ENTERED",
-      data: [
-        { range: `${branca}!B${rowNumber}:H${last}`, values: dataBlock },
-        { range: `${branca}!J${rowNumber}:O${last}`, values: idBlock },
-      ],
+      data: ranges,
     },
   })
 }
@@ -658,4 +670,117 @@ export async function getMovimentoCodiceAtRow(
     range: `${branca}!G${rowNumber}`,
   })
   return (res.data.values?.[0]?.[0] ?? "").toString().trim()
+}
+
+/** Archivia ed elimina entrambe le scritture collegate di un giroconto. */
+export async function deleteGiroconto(
+  spreadsheetId: string,
+  params: {
+    branca: Branca
+    rowNumber: number
+    expectedIdNota: string
+  },
+  userEmail: string
+): Promise<{ ref: GirocontoRef; otherBranca: Branca; otherIdNota: string }> {
+  const storicoTitle = await getStoricoTitle(spreadsheetId)
+
+  const movCurrent = await getMovimenti(spreadsheetId, params.branca)
+  const currentRow = movCurrent.find(m => m.id === params.rowNumber)
+  if (!currentRow || currentRow.idNota !== params.expectedIdNota) {
+    throw new StaleRowError()
+  }
+
+  const ref = parseGirocontoCodice(currentRow.codice)
+  if (!ref) {
+    throw new ValidationError("La nota selezionata non è un giroconto valido")
+  }
+
+  const contra = getContropartita(ref, params.branca, currentRow.idNota)
+  if (!contra) {
+    throw new ValidationError("Codice giroconto non coerente con l'ID della nota")
+  }
+
+  const movOther = await getMovimenti(spreadsheetId, contra.otherBranca)
+  const otherRow = movOther.find(m => m.idNota === contra.otherIdNota)
+  if (!otherRow) {
+    throw new GirocontoNotFoundError(
+      `Scrittura collegata ${contra.otherIdNota} su ${contra.otherBranca} non trovata: impossibile eliminare il giroconto.`
+    )
+  }
+
+  const otherRef = parseGirocontoCodice(otherRow.codice)
+  if (!otherRef || !isSameGiroconto(otherRef, ref)) {
+    throw new ValidationError("La scrittura collegata non appartiene allo stesso giroconto")
+  }
+
+  const sheets = getSheetsClient()
+  const rowP = contra.side === "P" ? currentRow.id : otherRow.id
+  const rowD = contra.side === "P" ? otherRow.id : currentRow.id
+
+  // Archivia entrambe le righe nello Storico Cancellazioni (prima di modificare i fogli branca)
+  const [srcP, srcD, used] = await Promise.all([
+    sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `${ref.brancaP}!B${rowP}:O${rowP}`,
+      valueRenderOption: "UNFORMATTED_VALUE",
+    }),
+    sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `${ref.brancaD}!B${rowD}:O${rowD}`,
+      valueRenderOption: "UNFORMATTED_VALUE",
+    }),
+    sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `'${storicoTitle}'!B${STORICO_FIRST_ROW}:J`,
+    }),
+  ])
+
+  const usedRows = (used.data.values || []) as string[][]
+  let lastUsed = 0
+  usedRows.forEach((r, i) => {
+    if (r.some(c => String(c ?? "").trim() !== "")) lastUsed = i + 1
+  })
+  const target = STORICO_FIRST_ROW + lastUsed
+  const author = userName(userEmail)
+  const now = todayIt()
+
+  const buildStoricoRow = (raw: unknown[], branca: Branca): unknown[] => {
+    const cell = (i: number) => safeText(raw[i] ?? "")
+    return [
+      cell(0), cell(1), cell(2), cell(3), cell(4), cell(5), cell(6),
+      branca,
+      cell(8), cell(9), cell(10), cell(11), cell(12), cell(13),
+      author, now,
+    ]
+  }
+
+  const rawP = ((srcP.data.values?.[0]) || []) as unknown[]
+  const rawD = ((srcD.data.values?.[0]) || []) as unknown[]
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `'${storicoTitle}'!B${target}:Q${target + 1}`,
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [
+        buildStoricoRow(rawP, ref.brancaP),
+        buildStoricoRow(rawD, ref.brancaD),
+      ],
+    },
+  })
+
+  // Elimina le due righe dai rispettivi fogli spostando in su quelle sottostanti senza toccare colonna I
+  const [rangesCurrent, rangesOther] = await Promise.all([
+    prepareDeleteShiftRanges(spreadsheetId, params.branca, currentRow.id, movCurrent),
+    prepareDeleteShiftRanges(spreadsheetId, contra.otherBranca, otherRow.id, movOther),
+  ])
+
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      valueInputOption: "USER_ENTERED",
+      data: [...rangesCurrent, ...rangesOther],
+    },
+  })
+
+  return { ref, otherBranca: contra.otherBranca, otherIdNota: contra.otherIdNota }
 }

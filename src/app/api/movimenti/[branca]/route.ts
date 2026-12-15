@@ -152,6 +152,11 @@ export async function DELETE(
     const config = await getConfig()
     if (!config.annoAttivo) return errResponse("Anno attivo non configurato")
 
+    const existingCodice = await getMovimentoCodiceAtRow(config.annoAttivo, branca as Branca, rowNumber)
+    if (parseGirocontoCodice(existingCodice)) {
+      return errResponse("Questo movimento è un giroconto: utilizza l'eliminazione giroconto", 400)
+    }
+
     await deleteMovimento(config.annoAttivo, branca as Branca, rowNumber, auth.email, idNota || undefined)
 
     let warning: string | undefined
