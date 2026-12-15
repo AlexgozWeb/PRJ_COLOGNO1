@@ -435,11 +435,20 @@ describe("Feature Giroconto — Suite completa", () => {
   test("TC01: helper puri giroconto.ts (format, parse, contropartita, isSame)", () => {
     const ref = { brancaP: "LC", idNotaP: "BLC023", brancaD: "Gruppo", idNotaD: "GRU012" }
     const codice = girocontoHelper.formatGirocontoCodice(ref)
-    assert.equal(codice, "GIROCONTO DA: LC - BLC023 A: Gruppo - GRU012")
+    assert.equal(codice, "GIROCONTO | da: LC --> a: Gruppo\n(BLC023 --> GRU012)")
     assert.deepEqual(girocontoHelper.parseGirocontoCodice(codice), ref)
     assert.deepEqual(
-      girocontoHelper.parseGirocontoCodice("  GIROCONTO DA:  CdA - CDA001   A:  CoCa - COC005  "),
+      girocontoHelper.parseGirocontoCodice("  GIROCONTO | da:  CdA --> a: CoCa\r\n(CDA001 --> COC005)  "),
       { brancaP: "CdA", idNotaP: "CDA001", brancaD: "CoCa", idNotaD: "COC005" }
+    )
+    // Retrocompatibilità con il vecchio formato
+    assert.deepEqual(
+      girocontoHelper.parseGirocontoCodice("GIROCONTO DA: LC - BLC023 A: Gruppo - GRU012"),
+      ref
+    )
+    assert.equal(
+      girocontoHelper.parseGirocontoCodice("GIROCONTO | da: LC --> a: LC\n(BLC001 --> BLC002)"),
+      null
     )
     assert.equal(girocontoHelper.parseGirocontoCodice("GIROCONTO DA: LC - BLC001 A: LC - BLC002"), null)
     assert.equal(girocontoHelper.parseGirocontoCodice("QUOTA"), null)
@@ -469,7 +478,7 @@ describe("Feature Giroconto — Suite completa", () => {
     assert.deepEqual(await res1.json(), {
       idNotaP: "BLC023",
       idNotaD: "GRU012",
-      codice: "GIROCONTO DA: LC - BLC023 A: Gruppo - GRU012",
+      codice: "GIROCONTO | da: LC --> a: Gruppo\n(BLC023 --> GRU012)",
     })
 
     // Utente con permesso su EG vede BEG006 nonostante tab EG vuoto perché BEG005 è nello storico
@@ -481,7 +490,7 @@ describe("Feature Giroconto — Suite completa", () => {
     assert.deepEqual(await res2.json(), {
       idNotaP: "BEG006",
       idNotaD: "GRU012",
-      codice: "GIROCONTO DA: EG - BEG006 A: Gruppo - GRU012",
+      codice: "GIROCONTO | da: EG --> a: Gruppo\n(BEG006 --> GRU012)",
     })
   })
 
@@ -495,7 +504,7 @@ describe("Feature Giroconto — Suite completa", () => {
     })
     assert.equal(created.idNotaP, "BLC023")
     assert.equal(created.idNotaD, "GRU012")
-    assert.equal(created.codice, "GIROCONTO DA: LC - BLC023 A: Gruppo - GRU012")
+    assert.equal(created.codice, "GIROCONTO | da: LC --> a: Gruppo\n(BLC023 --> GRU012)")
 
     const movLc = await sheetsLib.getMovimenti(state.annoAttivo, "LC")
     const movGru = await sheetsLib.getMovimenti(state.annoAttivo, "Gruppo")
@@ -581,7 +590,7 @@ describe("Feature Giroconto — Suite completa", () => {
     assert.equal(conflictBody.code, "ID_CONFLICT")
     assert.equal(conflictBody.idNotaP, "BLC023")
     assert.equal(conflictBody.idNotaD, "GRU013")
-    assert.equal(conflictBody.codice, "GIROCONTO DA: LC - BLC023 A: Gruppo - GRU013")
+    assert.equal(conflictBody.codice, "GIROCONTO | da: LC --> a: Gruppo\n(BLC023 --> GRU013)")
 
     // Nessuna scrittura parziale
     assert.equal((await sheetsLib.getMovimenti(state.annoAttivo, "LC")).length, 1)
@@ -836,7 +845,7 @@ describe("Feature Giroconto — Suite completa", () => {
     assert.deepEqual(await nextRes.json(), {
       idNotaP: "BLC025",
       idNotaD: "GRU014",
-      codice: "GIROCONTO DA: LC - BLC025 A: Gruppo - GRU014",
+      codice: "GIROCONTO | da: LC --> a: Gruppo\n(BLC025 --> GRU014)",
     })
   })
 
@@ -899,7 +908,21 @@ describe("Feature Giroconto — Suite completa", () => {
   })
 
   test("TC13: Guardie su /api/movimenti/[branca] bloccano POST, PUT e DELETE su giroconti", async () => {
-    const postRes = await movimentiBrancaRoute.POST(
+    const postResNew = await movimentiBrancaRoute.POST(
+      jsonReq("http://localhost:3000/api/movimenti/LC", "POST", {
+        data: "15/12/2026",
+        inOut: "Uscita",
+        modalita: "Contanti",
+        fondo: "Materiale",
+        importo: 50,
+        codice: "GIROCONTO | da: LC --> a: Gruppo\n(BLC023 --> GRU012)",
+        note: "Tentativo bypass",
+      }),
+      { params: Promise.resolve({ branca: "LC" }) }
+    )
+    assert.equal(postResNew.status, 400)
+
+    const postResLegacy = await movimentiBrancaRoute.POST(
       jsonReq("http://localhost:3000/api/movimenti/LC", "POST", {
         data: "15/12/2026",
         inOut: "Uscita",
@@ -907,11 +930,11 @@ describe("Feature Giroconto — Suite completa", () => {
         fondo: "Materiale",
         importo: 50,
         codice: "GIROCONTO DA: LC - BLC023 A: Gruppo - GRU012",
-        note: "Tentativo bypass",
+        note: "Tentativo bypass legacy",
       }),
       { params: Promise.resolve({ branca: "LC" }) }
     )
-    assert.equal(postRes.status, 400)
+    assert.equal(postResLegacy.status, 400)
 
     await createSampleGiroconto()
 

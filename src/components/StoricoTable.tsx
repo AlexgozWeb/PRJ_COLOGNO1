@@ -170,7 +170,7 @@ export default function StoricoTable({ movimenti, liste, fileId, canDelete }: Pr
                 }`}>
                   {m.importo === 0 ? "0.00 €" : `${m.inOut === "Uscita" ? "−" : "+"}${fmt(m.importo)} €`}
                 </td>
-                <td className="px-3 py-3 text-slate-600 dark:text-slate-300 font-mono">{m.codice === "---" ? "" : m.codice}</td>
+                <td className="px-3 py-3 text-slate-600 dark:text-slate-300 font-mono whitespace-pre-line">{m.codice === "---" ? "" : m.codice}</td>
                 <td className="px-3 py-3 text-slate-600 dark:text-slate-300 max-w-[180px] truncate">{m.note}</td>
                 <td className="px-3 py-3 text-right whitespace-nowrap">
                   <button
@@ -285,7 +285,7 @@ export default function StoricoTable({ movimenti, liste, fileId, canDelete }: Pr
                 {detail.map(([label, val]) => (
                   <div key={label} className="py-2.5 flex gap-4 items-start">
                     <dt className="w-36 flex-shrink-0 text-slate-500 dark:text-slate-400">{label}</dt>
-                    <dd className="text-slate-800 dark:text-slate-100 flex-1">{val}</dd>
+                    <dd className="text-slate-800 dark:text-slate-100 flex-1 whitespace-pre-line">{val}</dd>
                   </div>
                 ))}
                 <div className="py-2.5 flex gap-4 items-start">

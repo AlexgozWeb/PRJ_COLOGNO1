@@ -736,7 +736,7 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
                     }`}>
                       {m.importo === 0 ? "0.00 €" : `${m.inOut === "Uscita" ? "−" : "+"}${fmt(m.importo)} €`}
                     </td>
-                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300 font-mono">{m.codice === "---" ? "" : m.codice}</td>
+                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300 font-mono whitespace-pre-line">{m.codice === "---" ? "" : m.codice}</td>
                     <td className="px-3 py-3 text-slate-600 dark:text-slate-300 max-w-[180px] truncate">
                       <span className="flex items-center gap-1">
                         {m.note}
@@ -1019,12 +1019,12 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
 
                   <div>
                     <label className={labelCls}>Codice</label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={2}
                       readOnly
                       disabled
                       value={form.codice}
-                      className={`${inputCls} font-mono text-xs`}
+                      className={`${inputCls} font-mono text-xs resize-none`}
                     />
                   </div>
                 </>
@@ -1257,7 +1257,7 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
                 ] as [string, string | null][]).map(([label, val]) => (
                   <div key={label} className="py-2.5 flex gap-4 items-start">
                     <dt className="w-36 flex-shrink-0 text-slate-500 dark:text-slate-400">{label}</dt>
-                    <dd className="text-slate-800 dark:text-slate-100 flex-1">
+                    <dd className="text-slate-800 dark:text-slate-100 flex-1 whitespace-pre-line">
                       {label === "Importo" ? (
                         <span className={`font-semibold ${selected.inOut === "Entrata" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
                           {selected.inOut === "Entrata" ? "+" : "−"} €{Number(selected.importo).toLocaleString("it-IT", { minimumFractionDigits: 2 })}
