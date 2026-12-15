@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { signOut, useSession } from "next-auth/react"
 import { APP_VERSION } from "@/lib/version"
+import { clearWelcomeDismissStorage } from "@/lib/welcome-message-html"
 
 const STORAGE_KEY = "nsc1-menu-aperto"
 const EVENT = "nsc1-menu-change"
@@ -87,14 +88,20 @@ export default function SideMenu({ chatbot = false }: { chatbot?: boolean }) {
         <hr className="border-slate-200 dark:border-slate-600 my-2" />
         <button
           type="button"
-          onClick={() => signOut({ callbackUrl: "/login?cambio=1" })}
+          onClick={() => {
+            clearWelcomeDismissStorage()
+            signOut({ callbackUrl: "/login?cambio=1" })
+          }}
           className={`${itemCls} w-full text-left`}
         >
           <span className={iconCls}>🔄</span>Cambia utente
         </button>
         <button
           type="button"
-          onClick={() => signOut({ callbackUrl: "/login" })}
+          onClick={() => {
+            clearWelcomeDismissStorage()
+            signOut({ callbackUrl: "/login" })
+          }}
           className="flex items-center text-left px-3 py-2.5 rounded-lg text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
         >
           <span className={iconCls}>🚪</span>Esci

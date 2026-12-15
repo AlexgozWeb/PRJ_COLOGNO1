@@ -14,6 +14,8 @@ import AdminSection from "@/components/AdminSection"
 import Link from "next/link"
 import { getChatbotEnabled, getChatbotModel, getChatbotUsers, listChatbotModels } from "@/features/chatbot/settings"
 import ChatbotAdminToggle from "@/features/chatbot/AdminToggle"
+import { getWelcomeMessageConfig, getWelcomeMessageUsers } from "@/lib/welcome-message"
+import MessaggioInizialeManager from "@/components/MessaggioInizialeManager"
 import { APP_VERSION_FULL, APP_COMMIT_MESSAGE } from "@/lib/version"
 
 const TIPO_COLORS: Record<string, string> = {
@@ -38,12 +40,14 @@ export default async function AdminPage() {
     listChatbotModels().catch(() => [] as string[]),
     getChatbotUsers().catch(() => [] as string[]),
   ])
-  const [permessi, bilanci, annoAttivoName, recentLogs, listeAdmin] = await Promise.all([
+  const [permessi, bilanci, annoAttivoName, recentLogs, listeAdmin, welcomeConfig, welcomeUsers] = await Promise.all([
     getPermessi(),
     listBilanci(),
     getAnnoAttivoName(config.annoAttivo ?? ""),
     getRecentLogs(10),
     getListeValoriRighe().catch(() => ({ righe: [] as RigaListaValori[], palette: { testo: [], sfondo: [] } })),
+    getWelcomeMessageConfig().catch(() => ({ enabled: false, titolo: "", testo: "" })),
+    getWelcomeMessageUsers().catch(() => ({} as Record<string, boolean>)),
   ])
 
   return (
@@ -71,11 +75,30 @@ export default async function AdminPage() {
         </AdminSection>
 
         <AdminSection
+          icon={<span className="text-base">📢</span>}
+          title="Messaggio iniziale"
+          badge={
+            <span
+              className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                welcomeConfig.enabled
+                  ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300"
+                  : "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300"
+              }`}
+            >
+              {welcomeConfig.enabled ? "ATTIVO" : "DISATTIVO"}
+            </span>
+          }
+          description="Attiva e personalizza un avviso mostrato agli utenti subito dopo il login."
+        >
+          <MessaggioInizialeManager initialConfig={welcomeConfig} />
+        </AdminSection>
+
+        <AdminSection
           icon={<span className="text-base">👥</span>}
           title="Permessi utenti"
           description="Gestisci quali branche ogni utente può modificare."
         >
-          <PermessiManager permessi={permessi} chatbotUsers={chatbotUsers} />
+          <PermessiManager permessi={permessi} chatbotUsers={chatbotUsers} messaggioInizialeUsers={welcomeUsers} />
         </AdminSection>
 
         <AdminSection

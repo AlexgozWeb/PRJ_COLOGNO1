@@ -12,6 +12,8 @@ import Link from "next/link"
 import SignOutButton from "@/components/SignOutButton"
 import AnnoSelector from "@/components/AnnoSelector"
 import AppHeader from "@/components/AppHeader"
+import WelcomeMessageModal from "@/components/WelcomeMessageModal"
+import { getWelcomeMessageForUser } from "@/lib/welcome-message"
 import { Suspense } from "react"
 
 function YForkIcon() {
@@ -77,11 +79,12 @@ export default async function DashboardPage(props: PageProps<'/dashboard'>) {
   if (!session?.user?.email) redirect("/login")
 
   const email = session.user.email!
-  const [config, admin, permessi, bilanci] = await Promise.all([
+  const [config, admin, permessi, bilanci, welcomeMessage] = await Promise.all([
     getConfig(),
     isAdmin(email),
     getUserPermessi(email),
     listBilanci(),
+    getWelcomeMessageForUser(email).catch(() => null),
   ])
 
   const selectedFileId = (searchParams?.fileId as string) || config.annoAttivo
@@ -192,6 +195,7 @@ export default async function DashboardPage(props: PageProps<'/dashboard'>) {
           )}
         </div>
       </main>
+      <WelcomeMessageModal message={welcomeMessage} userEmail={email} />
     </div>
   )
 }

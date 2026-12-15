@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect } from "react"
 import { Suspense } from "react"
 import { APP_VERSION } from "@/lib/version"
+import { clearWelcomeDismissStorage } from "@/lib/welcome-message-html"
 
 function LoginContent() {
   const { data: session, status } = useSession()
@@ -18,8 +19,11 @@ function LoginContent() {
   }, [session, router])
 
   useEffect(() => {
-    if (status === "unauthenticated" && searchParams.get("cambio") === "1") {
-      signIn("google", undefined, { prompt: "select_account" })
+    if (status === "unauthenticated") {
+      clearWelcomeDismissStorage()
+      if (searchParams.get("cambio") === "1") {
+        signIn("google", undefined, { prompt: "select_account" })
+      }
     }
   }, [status, searchParams])
 

@@ -350,10 +350,18 @@ export const getPermessi = unstable_cache(
   { revalidate: 60, tags: ["permessi"] }
 )
 
-export async function setPermessi(email: string, branche: Partial<Record<Branca, boolean>>): Promise<void> {
+export async function setPermessi(
+  email: string,
+  branche: Partial<Record<Branca, boolean>>,
+  messaggioIniziale?: boolean
+): Promise<void> {
   const sheets = getSheetsClient()
+  const normalizedEmail = email.trim().toLowerCase()
   const current = await getPermessi()
-  const existing = current[email] || { LC: false, CdA: false, EG: false, Novi: false, Clan: false, CoCa: false, Gruppo: false }
+  const existingKey = Object.keys(current).find(k => k.trim().toLowerCase() === normalizedEmail)
+  const existing = (existingKey ? current[existingKey] : undefined) || {
+    LC: false, CdA: false, EG: false, Novi: false, Clan: false, CoCa: false, Gruppo: false,
+  }
   const updated = { ...existing, ...branche }
 
   const response = await sheets.spreadsheets.values.get({
@@ -361,28 +369,50 @@ export async function setPermessi(email: string, branche: Partial<Record<Branca,
     range: "Permessi!A:A",
   })
   const emailCol = (response.data.values || []) as string[][]
-  let rowIndex = emailCol.findIndex((r, i) => i > 0 && r[0] === email)
+  const rowIndex = emailCol.findIndex((r, i) => i > 0 && r[0]?.trim().toLowerCase() === normalizedEmail)
 
   if (rowIndex === -1) {
     await sheets.spreadsheets.values.append({
       spreadsheetId: CONFIG_SHEET_ID,
-      range: "Permessi!A:H",
+      range: "Permessi!A:J",
       valueInputOption: "RAW",
       requestBody: {
-        values: [[email, ...BRANCHE.map(b => updated[b] ? "TRUE" : "FALSE")]],
+        values: [[
+          email.trim(),
+          ...BRANCHE.map(b => updated[b] ? "TRUE" : "FALSE"),
+          "FALSE",
+          messaggioIniziale ? "TRUE" : "FALSE",
+        ]],
       },
     })
   } else {
-    await sheets.spreadsheets.values.update({
-      spreadsheetId: CONFIG_SHEET_ID,
-      range: `Permessi!A${rowIndex + 1}:H${rowIndex + 1}`,
-      valueInputOption: "RAW",
-      requestBody: {
-        values: [[email, ...BRANCHE.map(b => updated[b] ? "TRUE" : "FALSE")]],
-      },
-    })
+    const sheetRow = rowIndex + 1
+    const storedEmail = emailCol[rowIndex]?.[0]?.trim() || email.trim()
+    const batchData: { range: string; values: string[][] }[] = []
+    if (Object.keys(branche).length > 0) {
+      batchData.push({
+        range: `Permessi!A${sheetRow}:H${sheetRow}`,
+        values: [[storedEmail, ...BRANCHE.map(b => updated[b] ? "TRUE" : "FALSE")]],
+      })
+    }
+    if (typeof messaggioIniziale === "boolean") {
+      batchData.push({
+        range: `Permessi!J${sheetRow}`,
+        values: [[messaggioIniziale ? "TRUE" : "FALSE"]],
+      })
+    }
+    if (batchData.length > 0) {
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId: CONFIG_SHEET_ID,
+        requestBody: {
+          valueInputOption: "RAW",
+          data: batchData,
+        },
+      })
+    }
   }
   revalidateTag("permessi", { expire: 0 })
+  revalidateTag("welcome-message", { expire: 0 })
 }
 
 export async function isAdmin(email: string): Promise<boolean> {

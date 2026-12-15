@@ -8,13 +8,15 @@ import ChatbotUserCheckbox from "@/features/chatbot/UserCheckbox"
 interface Props {
   permessi: Permessi
   chatbotUsers?: string[] // se assente, la colonna Assistente AI non viene mostrata
+  messaggioInizialeUsers?: Record<string, boolean>
 }
 
-export default function PermessiManager({ permessi: initialPermessi, chatbotUsers }: Props) {
+export default function PermessiManager({ permessi: initialPermessi, chatbotUsers, messaggioInizialeUsers }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
 
   const [permessi, setPermessi] = useState<Permessi>(initialPermessi)
+  const [pendingMsgUpdates, setPendingMsgUpdates] = useState<Record<string, { value: boolean; base: boolean }>>({})
   const [newEmail, setNewEmail] = useState("")
   const [saving, setSaving] = useState<string | null>(null) // email in corso di salvataggio
   const [error, setError] = useState<string | null>(null)
@@ -24,14 +26,18 @@ export default function PermessiManager({ permessi: initialPermessi, chatbotUser
     startTransition(() => router.refresh())
   }
 
-  async function savePermessi(email: string, branche: Record<Branca, boolean>) {
+  async function savePermessi(email: string, branche: Record<Branca, boolean>, messaggioIniziale?: boolean) {
     setSaving(email)
     setError(null)
     try {
       const res = await fetch("/api/admin/permessi", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, branche }),
+        body: JSON.stringify({
+          email,
+          branche,
+          ...(typeof messaggioIniziale === "boolean" ? { messaggioIniziale } : {}),
+        }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -39,6 +45,39 @@ export default function PermessiManager({ permessi: initialPermessi, chatbotUser
       }
       refresh()
     } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore sconosciuto")
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  async function toggleMessaggioIniziale(email: string) {
+    const emailKey = email.trim().toLowerCase()
+    const serverVal = Boolean(messaggioInizialeUsers?.[emailKey])
+    const pending = pendingMsgUpdates[emailKey]
+    const current = pending && pending.base === serverVal ? pending.value : serverVal
+    const next = !current
+
+    setPendingMsgUpdates(p => ({ ...p, [emailKey]: { value: next, base: serverVal } }))
+    setSaving(email)
+    setError(null)
+    try {
+      const res = await fetch("/api/admin/permessi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, messaggioIniziale: next }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || `Errore nel salvataggio (HTTP ${res.status})`)
+      }
+      refresh()
+    } catch (e) {
+      setPendingMsgUpdates(p => {
+        const copy = { ...p }
+        delete copy[emailKey]
+        return copy
+      })
       setError(e instanceof Error ? e.message : "Errore sconosciuto")
     } finally {
       setSaving(null)
@@ -67,7 +106,7 @@ export default function PermessiManager({ permessi: initialPermessi, chatbotUser
     const empty = emptyPermessi()
     setPermessi(p => ({ ...p, [email]: empty }))
     setNewEmail("")
-    savePermessi(email, empty)
+    savePermessi(email, empty, false)
   }
 
   return (
@@ -116,12 +155,24 @@ export default function PermessiManager({ permessi: initialPermessi, chatbotUser
                 {chatbotUsers && (
                   <th className="px-3 py-2 text-center text-xs font-semibold text-slate-500 dark:text-slate-300 uppercase">🤖 AI</th>
                 )}
+                {messaggioInizialeUsers && (
+                  <th
+                    className="px-3 py-2 text-center text-xs font-semibold text-slate-500 dark:text-slate-300 uppercase whitespace-nowrap"
+                    title="Messaggio Iniziale"
+                  >
+                    📢 Msg
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
               {Object.entries(permessi).map(([email, branche]) => {
                 const allChecked = BRANCHE.every(b => branche[b])
                 const isSaving = saving === email || isPending
+                const emailKey = email.trim().toLowerCase()
+                const serverMsgVal = Boolean(messaggioInizialeUsers?.[emailKey])
+                const pendingMsg = pendingMsgUpdates[emailKey]
+                const msgChecked = pendingMsg && pendingMsg.base === serverMsgVal ? pendingMsg.value : serverMsgVal
                 return (
                   <tr key={email} className={isSaving ? "opacity-60" : ""}>
                     <td className="py-2 pr-4 text-slate-700 dark:text-slate-200 font-mono text-xs">{email}</td>
@@ -155,6 +206,18 @@ export default function PermessiManager({ permessi: initialPermessi, chatbotUser
                     {chatbotUsers && (
                       <td className="px-3 py-2 text-center">
                         <ChatbotUserCheckbox email={email} initial={chatbotUsers.includes(email.trim().toLowerCase())} />
+                      </td>
+                    )}
+                    {messaggioInizialeUsers && (
+                      <td className="px-3 py-2 text-center">
+                        <input
+                          type="checkbox"
+                          checked={msgChecked}
+                          onChange={() => toggleMessaggioIniziale(email)}
+                          disabled={!!saving}
+                          className="w-4 h-4 accent-amber-500 cursor-pointer disabled:cursor-not-allowed"
+                          title="Mostra Messaggio Iniziale al prossimo accesso"
+                        />
                       </td>
                     )}
                   </tr>
