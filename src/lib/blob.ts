@@ -84,3 +84,54 @@ export async function archiveNotaAllegati(anno: string, branca: Branca, idNota: 
     await del(b.url)
   }
 }
+
+/** Carica un allegato su una nota e lo copia nella cartella Blob della contropartita del giroconto. */
+export async function uploadAllegatoGiroconto(
+  anno: string,
+  brancaA: Branca,
+  idNotaA: string,
+  brancaB: Branca,
+  idNotaB: string,
+  filename: string,
+  mimeType: string,
+  buffer: Buffer
+): Promise<{ allegatoA: AllegatoFile; allegatoB: AllegatoFile }> {
+  const safeName = sanitizeFilename(filename)
+  const pathnameA = `${notaPrefix(anno, brancaA, idNotaA)}${safeName}`
+  const pathnameB = `${notaPrefix(anno, brancaB, idNotaB)}${safeName}`
+  const blobA = await put(pathnameA, buffer, {
+    access: "private",
+    contentType: mimeType,
+    addRandomSuffix: false,
+    allowOverwrite: true,
+  })
+  const blobB = await copy(blobA.url, pathnameB, {
+    access: "private",
+    contentType: mimeType,
+    addRandomSuffix: false,
+    allowOverwrite: true,
+  })
+  return {
+    allegatoA: { id: blobA.url, name: safeName, mimeType },
+    allegatoB: { id: blobB.url, name: safeName, mimeType },
+  }
+}
+
+/** Elimina da Vercel Blob gli allegati di una nota corrispondenti al nome file indicato. */
+export async function deleteAllegatoByName(
+  anno: string,
+  branca: Branca,
+  idNota: string,
+  filename: string
+): Promise<void> {
+  const { blobs } = await list({ prefix: notaPrefix(anno, branca, idNota) })
+  const targets = blobs.filter(b => {
+    const rawName = b.pathname.split("/").pop() || ""
+    let decoded = rawName
+    try {
+      decoded = decodeURIComponent(rawName)
+    } catch {}
+    return rawName === filename || decoded === filename
+  })
+  if (targets.length > 0) await del(targets.map(b => b.url))
+}

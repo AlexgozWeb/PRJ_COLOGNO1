@@ -1,5 +1,6 @@
 import { getSheetsClient } from "./google-auth"
 import { Movimento, MovimentoStorico, Branca, BRANCA_CODICE } from "@/types"
+import { formatGirocontoCodice, parseGirocontoCodice, getContropartita, isSameGiroconto, GirocontoRef } from "./giroconto"
 
 
 function parseImporto(raw: string): number {
@@ -420,4 +421,241 @@ export class StaleRowError extends Error {
     super("Impossibile cancellare la transazione: la posizione delle note è cambiata per un accesso simultaneo di un altro utente. Chiudi la finestra, attendi l'aggiornamento della pagina e riprova.")
     this.name = "StaleRowError"
   }
+}
+
+export class GirocontoConflictError extends Error {
+  nextIdNotaP: string
+  nextIdNotaD: string
+  codice: string
+  constructor(nextIdNotaP: string, nextIdNotaD: string, codice: string) {
+    super("Gli ID Nota proposti sono stati occupati nel frattempo da un altro movimento. Gli ID sono stati aggiornati: controlla e clicca nuovamente su Salva.")
+    this.name = "GirocontoConflictError"
+    this.nextIdNotaP = nextIdNotaP
+    this.nextIdNotaD = nextIdNotaD
+    this.codice = codice
+  }
+}
+
+export class GirocontoNotFoundError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "GirocontoNotFoundError"
+  }
+}
+
+/** Restituisce i primi ID Nota liberi per entrambe le branche coinvolte in un giroconto. */
+export async function getNextGirocontoIds(
+  spreadsheetId: string,
+  brancaP: Branca,
+  brancaD: Branca
+): Promise<{ idNotaP: string; idNotaD: string; codice: string }> {
+  const [movP, movD, archived] = await Promise.all([
+    getMovimenti(spreadsheetId, brancaP),
+    getMovimenti(spreadsheetId, brancaD),
+    getArchivedIdNota(spreadsheetId),
+  ])
+  const idNotaP = generateIdNota(brancaP, movP, archived)
+  const idNotaD = generateIdNota(brancaD, movD, archived)
+  return {
+    idNotaP,
+    idNotaD,
+    codice: formatGirocontoCodice({ brancaP, idNotaP, brancaD, idNotaD }),
+  }
+}
+
+/** Registra un giroconto su provenienza e destinazione verificando prima che entrambi gli ID Nota siano ancora liberi. */
+export async function addGiroconto(
+  spreadsheetId: string,
+  params: {
+    brancaP: Branca
+    brancaD: Branca
+    expectedIdNotaP: string
+    expectedIdNotaD: string
+    data: string
+    inOutP: string
+    inOutD: string
+    modalita: string
+    fondo: string
+    importo: number
+    note: string
+  },
+  userEmail: string
+): Promise<{ idNotaP: string; idNotaD: string; codice: string }> {
+  const [movP, movD, archived] = await Promise.all([
+    getMovimenti(spreadsheetId, params.brancaP),
+    getMovimenti(spreadsheetId, params.brancaD),
+    getArchivedIdNota(spreadsheetId),
+  ])
+
+  const actualIdNotaP = generateIdNota(params.brancaP, movP, archived)
+  const actualIdNotaD = generateIdNota(params.brancaD, movD, archived)
+  const codice = formatGirocontoCodice({
+    brancaP: params.brancaP,
+    idNotaP: actualIdNotaP,
+    brancaD: params.brancaD,
+    idNotaD: actualIdNotaD,
+  })
+
+  if (actualIdNotaP !== params.expectedIdNotaP || actualIdNotaD !== params.expectedIdNotaD) {
+    throw new GirocontoConflictError(actualIdNotaP, actualIdNotaD, codice)
+  }
+
+  const nextNumP = movP.length + 1
+  const targetRowP = (movP.length > 0 ? movP[movP.length - 1].id : 3) + 1
+  const nextNumD = movD.length + 1
+  const targetRowD = (movD.length > 0 ? movD[movD.length - 1].id : 3) + 1
+  const now = todayIt()
+  const author = userName(userEmail)
+
+  const sheets = getSheetsClient()
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      valueInputOption: "USER_ENTERED",
+      data: [
+        {
+          range: `${params.brancaP}!A${targetRowP}:H${targetRowP}`,
+          values: [[
+            nextNumP,
+            safeText(params.data),
+            safeText(params.inOutP),
+            safeText(params.modalita),
+            safeText(params.fondo),
+            params.importo,
+            safeText(codice),
+            safeText(params.note),
+          ]],
+        },
+        {
+          range: `${params.brancaP}!J${targetRowP}`,
+          values: [[actualIdNotaP]],
+        },
+        {
+          range: `${params.brancaP}!L${targetRowP}:O${targetRowP}`,
+          values: [["-", "-", author, now]],
+        },
+        {
+          range: `${params.brancaD}!A${targetRowD}:H${targetRowD}`,
+          values: [[
+            nextNumD,
+            safeText(params.data),
+            safeText(params.inOutD),
+            safeText(params.modalita),
+            safeText(params.fondo),
+            params.importo,
+            safeText(codice),
+            safeText(params.note),
+          ]],
+        },
+        {
+          range: `${params.brancaD}!J${targetRowD}`,
+          values: [[actualIdNotaD]],
+        },
+        {
+          range: `${params.brancaD}!L${targetRowD}:O${targetRowD}`,
+          values: [["-", "-", author, now]],
+        },
+      ],
+    },
+  })
+
+  return { idNotaP: actualIdNotaP, idNotaD: actualIdNotaD, codice }
+}
+
+/** Aggiorna Modalità, Fondo, Importo e Note su entrambe le scritture di un giroconto esistente. */
+export async function updateGiroconto(
+  spreadsheetId: string,
+  params: {
+    branca: Branca
+    rowNumber: number
+    expectedIdNota: string
+    modalita: string
+    fondo: string
+    importo: number
+    note: string
+  },
+  userEmail: string
+): Promise<{ ref: GirocontoRef; otherBranca: Branca; otherIdNota: string }> {
+  const movCurrent = await getMovimenti(spreadsheetId, params.branca)
+  const currentRow = movCurrent.find(m => m.id === params.rowNumber)
+  if (!currentRow || currentRow.idNota !== params.expectedIdNota) {
+    throw new StaleRowError()
+  }
+
+  const ref = parseGirocontoCodice(currentRow.codice)
+  if (!ref) {
+    throw new ValidationError("La nota selezionata non è un giroconto valido")
+  }
+
+  const contra = getContropartita(ref, params.branca, currentRow.idNota)
+  if (!contra) {
+    throw new ValidationError("Codice giroconto non coerente con l'ID della nota")
+  }
+
+  const movOther = await getMovimenti(spreadsheetId, contra.otherBranca)
+  const otherRow = movOther.find(m => m.idNota === contra.otherIdNota)
+  if (!otherRow) {
+    throw new GirocontoNotFoundError(
+      `Scrittura collegata ${contra.otherIdNota} su ${contra.otherBranca} non trovata: impossibile aggiornare il giroconto.`
+    )
+  }
+
+  const otherRef = parseGirocontoCodice(otherRow.codice)
+  if (!otherRef || !isSameGiroconto(otherRef, ref)) {
+    throw new ValidationError("La scrittura collegata non appartiene allo stesso giroconto")
+  }
+
+  const now = todayIt()
+  const author = userName(userEmail)
+  const sheets = getSheetsClient()
+
+  // Aggiorna solo D:F (Modalità, Fondo, Importo), H (Note) e L:M (Modificato da/il) su entrambe le righe
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      valueInputOption: "USER_ENTERED",
+      data: [
+        {
+          range: `${params.branca}!D${currentRow.id}:F${currentRow.id}`,
+          values: [[safeText(params.modalita), safeText(params.fondo), params.importo]],
+        },
+        {
+          range: `${params.branca}!H${currentRow.id}`,
+          values: [[safeText(params.note)]],
+        },
+        {
+          range: `${params.branca}!L${currentRow.id}:M${currentRow.id}`,
+          values: [[author, now]],
+        },
+        {
+          range: `${contra.otherBranca}!D${otherRow.id}:F${otherRow.id}`,
+          values: [[safeText(params.modalita), safeText(params.fondo), params.importo]],
+        },
+        {
+          range: `${contra.otherBranca}!H${otherRow.id}`,
+          values: [[safeText(params.note)]],
+        },
+        {
+          range: `${contra.otherBranca}!L${otherRow.id}:M${otherRow.id}`,
+          values: [[author, now]],
+        },
+      ],
+    },
+  })
+
+  return { ref, otherBranca: contra.otherBranca, otherIdNota: contra.otherIdNota }
+}
+
+/** Legge il campo Codice (colonna G) di una riga specifica nel foglio della branca. */
+export async function getMovimentoCodiceAtRow(
+  spreadsheetId: string,
+  branca: Branca,
+  rowNumber: number
+): Promise<string> {
+  const sheets = getSheetsClient()
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: `${branca}!G${rowNumber}`,
+  })
+  return (res.data.values?.[0]?.[0] ?? "").toString().trim()
 }

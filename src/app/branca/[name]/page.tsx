@@ -6,7 +6,7 @@ import { connection } from "next/server"
 import { authOptions } from "@/lib/auth"
 import { redirect, notFound } from "next/navigation"
 import { getConfig, isAdmin, getUserPermessi, getAnnoAttivoName, getListeValori } from "@/lib/config"
-import { getMovimenti } from "@/lib/sheets"
+import { getMovimenti, getBrancheDisponibili } from "@/lib/sheets"
 import { BRANCHE, BRANCA_LABELS, Branca } from "@/types"
 import MovimentiTable from "@/components/MovimentiTable"
 import AppHeader from "@/components/AppHeader"
@@ -76,10 +76,12 @@ export default async function BrancaPage(props: PageProps<'/branca/[name]'>) {
   const isAnnoAttivo = fileId === config.annoAttivo
   const canEdit = isAnnoAttivo && (admin || permessi[branca])
 
-  const [movimenti, annoName] = await Promise.all([
+  const [movimenti, annoName, brancheDisponibili] = await Promise.all([
     fileId ? getMovimenti(fileId, branca) : Promise.resolve([]),
     getAnnoAttivoName(fileId),
+    fileId ? getBrancheDisponibili(fileId, BRANCHE) : Promise.resolve(new Set<Branca>(BRANCHE)),
   ])
+  const otherBranche = BRANCHE.filter(b => b !== branca && brancheDisponibili.has(b))
 
   const backHref = isAnnoAttivo ? "/dashboard" : `/dashboard?fileId=${fileId}`
 
@@ -106,7 +108,7 @@ export default async function BrancaPage(props: PageProps<'/branca/[name]'>) {
 
       <main className="max-w-6xl mx-auto px-2 sm:px-6 py-4 sm:py-8">
         <AutoRefresh intervalMs={10000} />
-        <MovimentiTable movimenti={movimenti} branca={branca} canEdit={canEdit} maxAttachmentSizeMb={config.maxAttachmentSizeMb} liste={liste} />
+        <MovimentiTable movimenti={movimenti} branca={branca} otherBranche={otherBranche} canEdit={canEdit} maxAttachmentSizeMb={config.maxAttachmentSizeMb} liste={liste} />
       </main>
     </div>
   )

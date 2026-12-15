@@ -2,8 +2,9 @@ import { NextRequest } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { getConfig, isAdmin, getUserPermessi, getAnnoAttivoName, getListeValori } from "@/lib/config"
-import { getMovimenti, addMovimento, updateMovimento, deleteMovimento, StaleRowError, validaDatiMovimento, ValidationError } from "@/lib/sheets"
+import { getMovimenti, addMovimento, updateMovimento, deleteMovimento, getMovimentoCodiceAtRow, StaleRowError, validaDatiMovimento, ValidationError } from "@/lib/sheets"
 import { archiveNotaAllegati, parseAnnoFromFileName } from "@/lib/blob"
+import { parseGirocontoCodice } from "@/lib/giroconto"
 import { logError } from "@/lib/logger"
 import { Branca } from "@/types"
 
@@ -79,6 +80,9 @@ export async function POST(
       throw e
     }
     if (!(await inOutValido(body.inOut))) return errResponse("In/Out obbligatorio (scegli un valore della lista)", 400)
+    if (parseGirocontoCodice(body.codice)) {
+      return errResponse("Per registrare un giroconto usa il pulsante Effettua Giroconto", 400)
+    }
     const config = await getConfig()
     if (!config.annoAttivo) return errResponse("Anno attivo non configurato")
 
@@ -115,6 +119,11 @@ export async function PUT(
 
     const config = await getConfig()
     if (!config.annoAttivo) return errResponse("Anno attivo non configurato")
+
+    const existingCodice = await getMovimentoCodiceAtRow(config.annoAttivo, branca as Branca, rowNumber)
+    if (parseGirocontoCodice(existingCodice)) {
+      return errResponse("Questo movimento è un giroconto: utilizza la modifica giroconto", 400)
+    }
 
     await updateMovimento(config.annoAttivo, branca as Branca, rowNumber, data, auth.email)
     return Response.json({ success: true })

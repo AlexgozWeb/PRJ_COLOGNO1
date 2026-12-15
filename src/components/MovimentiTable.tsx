@@ -2,8 +2,9 @@
 
 import { useState, useRef, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { Movimento, Branca, ListeValori, ValoreLista } from "@/types"
+import { Movimento, Branca, BRANCA_LABELS, ListeValori, ValoreLista } from "@/types"
 import { compressImage, rotateImage, isImage } from "@/lib/imageTools"
+import { parseGirocontoCodice } from "@/lib/giroconto"
 
 interface PendingItem {
   file: File
@@ -170,7 +171,7 @@ function AuditInfo({ m, className = "" }: { m: Movimento; className?: string }) 
   )
 }
 
-const inputCls = "w-full min-w-0 max-w-full border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-400 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100"
+const inputCls = "w-full min-w-0 max-w-full border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-400 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-100 disabled:bg-slate-100 disabled:dark:bg-slate-600/60 disabled:text-slate-500 disabled:dark:text-slate-400 disabled:cursor-not-allowed"
 const labelCls = "block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "application/pdf"]
@@ -184,6 +185,7 @@ interface ExistingAllegato {
 interface Props {
   movimenti: Movimento[]
   branca: Branca
+  otherBranche: Branca[]
   canEdit: boolean
   maxAttachmentSizeMb: number
   liste: ListeValori
@@ -205,14 +207,28 @@ function optionsFor(list: ValoreLista[], current: string): string[] {
   return current && !findValore(list, current) ? [...values, current] : values
 }
 
-export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachmentSizeMb, liste }: Props) {
+function formatBrancaOption(b: Branca): string {
+  const label = BRANCA_LABELS[b]
+  return label && label !== b ? `${b} — ${label}` : b
+}
+
+export default function MovimentiTable({ movimenti, branca, otherBranche, canEdit, maxAttachmentSizeMb, liste }: Props) {
   const router = useRouter()
 
-  const [modal, setModal] = useState<"add" | "edit" | "delete" | "view" | null>(null)
+  const [modal, setModal] = useState<"add" | "edit" | "delete" | "view" | "giroconto-step1" | "giroconto-step2" | null>(null)
   const [selected, setSelected] = useState<Movimento | null>(null)
   const [form, setForm] = useState<FormData>(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Giroconto state
+  const [giroDest, setGiroDest] = useState<Branca | "">("")
+  const [giroIds, setGiroIds] = useState<{ idNotaP: string; idNotaD: string } | null>(null)
+  const [giroLoadingIds, setGiroLoadingIds] = useState(false)
+  const [giroConflictMsg, setGiroConflictMsg] = useState<string | null>(null)
+  const [createdGiroconto, setCreatedGiroconto] = useState<{ idNotaP: string; idNotaD: string; brancaD: Branca } | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Allegati state
   const [pendingFiles, setPendingFiles] = useState<PendingItem[]>([])
@@ -224,8 +240,29 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
   const [fileError, setFileError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  function openAdd() {
-    setForm(EMPTY_FORM)
+  const uscitaValue = findValore(liste.inOut, "Uscita")?.valore ?? "Uscita"
+  const giroEditRef = modal === "edit" && selected ? parseGirocontoCodice(selected.codice) : null
+  const isGiroAdd = modal === "giroconto-step2"
+  const isGiroEdit = giroEditRef !== null
+  const isGiro = isGiroAdd || isGiroEdit
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  function showToast(msg: string) {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    setToast(msg)
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 6000)
+  }
+
+  function resetModalState() {
+    setModal(null)
     setSelected(null)
     setError(null)
     setPendingFiles([])
@@ -233,7 +270,74 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
     setCreatedIdNota(null)
     setExistingAllegati([])
     setFileError(null)
+    setGiroDest("")
+    setGiroIds(null)
+    setGiroLoadingIds(false)
+    setGiroConflictMsg(null)
+    setCreatedGiroconto(null)
+  }
+
+  function openAdd() {
+    setForm({ ...EMPTY_FORM, data: fromInputDate(todayISO()) })
+    setSelected(null)
+    setError(null)
+    setPendingFiles([])
+    setPendingDeletes([])
+    setCreatedIdNota(null)
+    setExistingAllegati([])
+    setFileError(null)
+    setGiroDest("")
+    setGiroIds(null)
+    setGiroLoadingIds(false)
+    setGiroConflictMsg(null)
+    setCreatedGiroconto(null)
     setModal("add")
+  }
+
+  function openGirocontoStep1() {
+    setForm({ ...EMPTY_FORM, data: fromInputDate(todayISO()), inOut: uscitaValue })
+    setSelected(null)
+    setError(null)
+    setPendingFiles([])
+    setPendingDeletes([])
+    setCreatedIdNota(null)
+    setExistingAllegati([])
+    setFileError(null)
+    setGiroDest("")
+    setGiroIds(null)
+    setGiroLoadingIds(false)
+    setGiroConflictMsg(null)
+    setCreatedGiroconto(null)
+    setModal("giroconto-step1")
+  }
+
+  async function handleGirocontoNext() {
+    if (!giroDest) return
+    setGiroLoadingIds(true)
+    setError(null)
+    setGiroConflictMsg(null)
+    try {
+      const res = await fetch(
+        `/api/giroconto?brancaP=${encodeURIComponent(branca)}&brancaD=${encodeURIComponent(giroDest)}`,
+        { cache: "no-store" }
+      )
+      if (!res.ok) throw new Error(await parseError(res, "Errore nel recupero degli ID Nota"))
+      const data = await res.json()
+      setGiroIds({ idNotaP: data.idNotaP, idNotaD: data.idNotaD })
+      setForm(f => ({ ...f, inOut: uscitaValue, codice: data.codice }))
+      setModal("giroconto-step2")
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Errore sconosciuto")
+    } finally {
+      setGiroLoadingIds(false)
+    }
+  }
+
+  function handleGirocontoBack() {
+    if (saving || createdGiroconto) return
+    setError(null)
+    setGiroConflictMsg(null)
+    setModal("giroconto-step1")
   }
 
   function openEdit(m: Movimento) {
@@ -251,6 +355,11 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
     setCreatedIdNota(null)
     setExistingAllegati([])
     setFileError(null)
+    setGiroDest("")
+    setGiroIds(null)
+    setGiroLoadingIds(false)
+    setGiroConflictMsg(null)
+    setCreatedGiroconto(null)
     setModal("edit")
   }
 
@@ -267,14 +376,9 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
   }
 
   function closeModal() {
-    setModal(null)
-    setSelected(null)
-    setError(null)
-    setPendingFiles([])
-    setPendingDeletes([])
-    setCreatedIdNota(null)
-    setExistingAllegati([])
-    setFileError(null)
+    const hadPartialCreate = Boolean(createdIdNota || createdGiroconto)
+    resetModalState()
+    if (hadPartialCreate) refresh()
   }
 
   function refresh() {
@@ -346,12 +450,14 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
     setPendingDeletes(prev => [...prev, fileUrl])
   }
 
-  async function deletePendingAllegati(idNota: string) {
+  async function deletePendingAllegati(idNota: string, isGiroconto = false) {
     for (const fileUrl of pendingDeletes) {
-      const res = await fetch(`/api/allegati/${branca}/${idNota}`, {
+      const url = isGiroconto ? "/api/giroconto/allegati" : `/api/allegati/${branca}/${idNota}`
+      const body = isGiroconto ? { branca, idNota, fileUrl } : { fileUrl }
+      const res = await fetch(url, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileUrl }),
+        body: JSON.stringify(body),
       })
       if (!res.ok) throw new Error(await parseError(res, "Errore eliminazione allegato"))
       setPendingDeletes(prev => prev.filter(u => u !== fileUrl))
@@ -359,12 +465,17 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
     }
   }
 
-  async function uploadPendingFiles(idNota: string) {
+  async function uploadPendingFiles(idNota: string, isGiroconto = false) {
     for (const item of pendingFiles) {
       const file = item.file
       const fd = new FormData()
       fd.append("file", file)
-      const res = await fetch(`/api/allegati/${branca}/${idNota}`, { method: "POST", body: fd })
+      if (isGiroconto) {
+        fd.append("branca", branca)
+        fd.append("idNota", idNota)
+      }
+      const url = isGiroconto ? "/api/giroconto/allegati" : `/api/allegati/${branca}/${idNota}`
+      const res = await fetch(url, { method: "POST", body: fd })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         throw new Error(data.error || `Errore upload "${file.name}" (HTTP ${res.status})`)
@@ -376,6 +487,7 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
   async function handleSave() {
     setSaving(true)
     setError(null)
+    setGiroConflictMsg(null)
     try {
       const payload = {
         data: form.data,
@@ -386,8 +498,69 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
         codice: form.codice,
         note: form.note,
       }
+      let toastMessage: string | null = null
 
-      if (modal === "add") {
+      if (isGiroAdd) {
+        if (!giroDest || !giroIds) return
+        let info = createdGiroconto
+        if (!info) {
+          const res = await fetch("/api/giroconto", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              brancaP: branca,
+              brancaD: giroDest,
+              expectedIdNotaP: giroIds.idNotaP,
+              expectedIdNotaD: giroIds.idNotaD,
+              data: form.data,
+              modalita: form.modalita,
+              fondo: form.fondo,
+              importo: parseFloat(form.importo) || 0,
+              note: form.note,
+            }),
+          })
+          if (res.status === 409) {
+            const conflict = await res.json().catch(() => ({}))
+            if (conflict.code === "ID_CONFLICT" && conflict.idNotaP && conflict.idNotaD && conflict.codice) {
+              setGiroIds({ idNotaP: conflict.idNotaP, idNotaD: conflict.idNotaD })
+              setForm(f => ({ ...f, codice: conflict.codice }))
+              setGiroConflictMsg(
+                conflict.error ||
+                  "Gli ID Nota proposti sono stati occupati nel frattempo da un altro movimento. Verifica i nuovi ID aggiornati e clicca nuovamente su Salva."
+              )
+              return
+            }
+          }
+          if (!res.ok) throw new Error(await parseError(res, "Errore nel salvataggio del giroconto"))
+          const data = await res.json()
+          info = { idNotaP: data.idNotaP, idNotaD: data.idNotaD, brancaD: giroDest }
+          setCreatedGiroconto(info)
+        }
+        if (pendingFiles.length > 0) {
+          await uploadPendingFiles(info.idNotaP, true)
+        }
+        toastMessage = `Creata scrittura ${info.idNotaD} su branca ${info.brancaD}`
+      } else if (isGiroEdit && selected) {
+        if (!selected.idNota) throw new Error("ID Nota mancante")
+        const res = await fetch("/api/giroconto", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            branca,
+            rowNumber: selected.id,
+            idNota: selected.idNota,
+            modalita: form.modalita,
+            fondo: form.fondo,
+            importo: parseFloat(form.importo) || 0,
+            note: form.note,
+          }),
+        })
+        if (!res.ok) throw new Error(await parseError(res, "Errore nel salvataggio del giroconto"))
+        const data = await res.json()
+        await deletePendingAllegati(selected.idNota, true)
+        if (pendingFiles.length > 0) await uploadPendingFiles(selected.idNota, true)
+        toastMessage = `Aggiornato giroconto anche su branca ${data.otherBranca} (${data.otherIdNota})`
+      } else if (modal === "add") {
         // Se la nota è già stata creata in un tentativo precedente, non la ricrea
         let idNota = createdIdNota
         if (!idNota) {
@@ -417,8 +590,9 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
         }
       }
 
-      closeModal()
+      resetModalState()
       refresh()
+      if (toastMessage) showToast(toastMessage)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Errore sconosciuto")
     } finally {
@@ -455,8 +629,18 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
   return (
     <>
       {canEdit && (
-        <div className="mb-4 flex justify-end">
+        <div className="mb-4 flex justify-end gap-2 flex-wrap">
+          {otherBranche.length > 0 && (
+            <button
+              type="button"
+              onClick={openGirocontoStep1}
+              className="bg-orange-500 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-orange-600 transition-colors shadow-sm"
+            >
+              + Effettua Giroconto
+            </button>
+          )}
           <button
+            type="button"
             onClick={openAdd}
             className="bg-emerald-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-emerald-700 transition-colors shadow-sm"
           >
@@ -611,24 +795,141 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
         </>
       )}
 
-      {/* Modal Add/Edit */}
-      {(modal === "add" || modal === "edit") && (
+      {/* Modal Giroconto Step 1: Selezione branca destinazione */}
+      {modal === "giroconto-step1" && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-2 sm:p-4">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 dark:border-slate-700 overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between bg-slate-50 dark:bg-slate-700 rounded-t-2xl">
+              <h2 className="font-semibold text-slate-800 dark:text-slate-100">
+                ➕ Effettua Giroconto
+              </h2>
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={giroLoadingIds}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors disabled:opacity-50"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="px-6 py-5 space-y-4">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Seleziona la branca di destinazione verso cui effettuare il trasferimento di fondi.
+              </p>
+
+              <div>
+                <label className={labelCls}>Branca di provenienza</label>
+                <input
+                  type="text"
+                  readOnly
+                  disabled
+                  value={formatBrancaOption(branca)}
+                  className={inputCls}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>
+                  Branca di destinazione <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={giroDest}
+                  onChange={e => {
+                    setGiroDest(e.target.value as Branca | "")
+                    setError(null)
+                  }}
+                  disabled={giroLoadingIds}
+                  className={inputCls}
+                >
+                  <option value="">— Seleziona branca —</option>
+                  {otherBranche.map(b => (
+                    <option key={b} value={b}>
+                      {formatBrancaOption(b)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {error && (
+                <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-700 rounded-lg px-3 py-2 text-sm text-red-700 dark:text-red-300">
+                  ⚠ {error}
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-700 flex justify-end gap-3 bg-slate-50 dark:bg-slate-700 rounded-b-2xl">
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={giroLoadingIds}
+                className="px-4 py-2 text-sm text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white disabled:opacity-50 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-lg transition-colors"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                onClick={handleGirocontoNext}
+                disabled={!giroDest || giroLoadingIds}
+                className="px-4 py-2 text-sm font-medium bg-orange-500 text-white rounded-lg hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
+              >
+                {giroLoadingIds ? "Verifica ID…" : "Avanti →"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Add / Edit / Giroconto Step 2 */}
+      {(modal === "add" || modal === "edit" || modal === "giroconto-step2") && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-2 sm:p-4">
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg border border-slate-200 dark:border-slate-700 max-h-[90vh] overflow-y-auto overflow-x-hidden [&_.grid>div]:min-w-0">
             <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between bg-slate-50 dark:bg-slate-700 rounded-t-2xl sticky top-0 z-10">
               <h2 className="font-semibold text-slate-800 dark:text-slate-100">
-                {modal === "add" ? "➕ Aggiungi movimento" : "✏️ Modifica movimento"}
+                {isGiroAdd
+                  ? "➕ Effettua Giroconto"
+                  : isGiroEdit
+                    ? "✏️ Modifica Giroconto"
+                    : modal === "add"
+                      ? "➕ Aggiungi movimento"
+                      : "✏️ Modifica movimento"}
               </h2>
-              <button onClick={closeModal} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors">×</button>
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={saving}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors disabled:opacity-50"
+              >
+                ×
+              </button>
             </div>
 
             <div className="px-4 sm:px-6 py-5 space-y-4">
+              {isGiroAdd && giroIds && giroDest && (
+                <div className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-xl px-3.5 py-2.5 text-xs text-orange-800 dark:text-orange-200">
+                  Trasferimento fondi <strong>Da:</strong> {branca} ({giroIds.idNotaP}) [Uscita] → <strong>A:</strong> {giroDest} ({giroIds.idNotaD}) [Entrata]
+                </div>
+              )}
+
+              {isGiroEdit && giroEditRef && (
+                <div className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-xl px-3.5 py-2.5 text-xs text-orange-800 dark:text-orange-200">
+                  Giroconto collegato (<strong>{giroEditRef.brancaP} - {giroEditRef.idNotaP}</strong> → <strong>{giroEditRef.brancaD} - {giroEditRef.idNotaD}</strong>). Data, In/Out e Codice non sono modificabili; le modifiche a Modalità, Fondo, Importo, Note e Allegati saranno applicate a entrambe le scritture.
+                </div>
+              )}
+
+              {giroConflictMsg && (
+                <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700 rounded-xl px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  ⚠ {giroConflictMsg}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className={labelCls}>Data</label>
                   <input
                     type="date"
                     value={toInputDate(form.data)}
+                    disabled={isGiroEdit || createdGiroconto !== null}
                     onChange={e => setForm(f => ({ ...f, data: fromInputDate(e.target.value) }))}
                     className={inputCls}
                   />
@@ -637,6 +938,7 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
                   <label className={labelCls}>In/Out <span className="text-red-500">*</span></label>
                   <select
                     value={form.inOut}
+                    disabled={isGiro || createdGiroconto !== null}
                     onChange={e => setForm(f => ({ ...f, inOut: e.target.value }))}
                     className={inputCls}
                   >
@@ -651,6 +953,7 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
                   <label className={labelCls}>Modalità</label>
                   <select
                     value={form.modalita}
+                    disabled={createdGiroconto !== null}
                     onChange={e => setForm(f => ({ ...f, modalita: e.target.value }))}
                     className={inputCls}
                   >
@@ -662,6 +965,7 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
                   <label className={labelCls}>Fondo</label>
                   <select
                     value={form.fondo}
+                    disabled={createdGiroconto !== null}
                     onChange={e => setForm(f => ({ ...f, fondo: e.target.value }))}
                     className={inputCls}
                   >
@@ -671,32 +975,70 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className={labelCls}>
-                    Importo (€) <span className="font-normal text-slate-400 dark:text-slate-500">— sempre positivo</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="0.00"
-                    value={form.importo}
-                    onChange={e => setForm(f => ({ ...f, importo: String(Math.abs(parseFloat(e.target.value) || 0)) }))}
-                    className={inputCls}
-                  />
+              {isGiro ? (
+                <>
+                  <div>
+                    <label className={labelCls}>
+                      Importo (€) <span className="text-red-500">*</span>{" "}
+                      <span className="font-normal text-slate-400 dark:text-slate-500">— sempre positivo</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00"
+                      value={form.importo}
+                      disabled={createdGiroconto !== null}
+                      onChange={e => {
+                        const raw = e.target.value.replace(/-/g, "")
+                        setForm(f => ({ ...f, importo: raw }))
+                      }}
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Codice</label>
+                    <input
+                      type="text"
+                      readOnly
+                      disabled
+                      value={form.codice}
+                      className={`${inputCls} font-mono text-xs`}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className={labelCls}>
+                      Importo (€) <span className="font-normal text-slate-400 dark:text-slate-500">— sempre positivo</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00"
+                      value={form.importo}
+                      onChange={e => {
+                        const raw = e.target.value.replace(/-/g, "")
+                        setForm(f => ({ ...f, importo: raw }))
+                      }}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Codice</label>
+                    <input
+                      type="text"
+                      placeholder="es. ---"
+                      value={form.codice}
+                      onChange={e => setForm(f => ({ ...f, codice: e.target.value }))}
+                      className={inputCls}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className={labelCls}>Codice</label>
-                  <input
-                    type="text"
-                    placeholder="es. ---"
-                    value={form.codice}
-                    onChange={e => setForm(f => ({ ...f, codice: e.target.value }))}
-                    className={inputCls}
-                  />
-                </div>
-              </div>
+              )}
 
               <div>
                 <label className={labelCls}>Note</label>
@@ -704,6 +1046,7 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
                   rows={2}
                   placeholder="Descrizione del movimento…"
                   value={form.note}
+                  disabled={createdGiroconto !== null}
                   onChange={e => setForm(f => ({ ...f, note: e.target.value }))}
                   className={`${inputCls} resize-none`}
                 />
@@ -781,6 +1124,7 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
 
                 <p className="text-xs text-slate-400 dark:text-slate-500">
                   JPG, PNG o PDF · max {maxAttachmentSizeMb} MB per file · le foto vengono ridotte automaticamente
+                  {isGiro && " · salvati su entrambe le branche"}
                 </p>
               </div>
 
@@ -809,21 +1153,47 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
               )}
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-700 flex justify-end gap-3 bg-slate-50 dark:bg-slate-700 rounded-b-2xl sticky bottom-0 z-10">
-              <button
-                onClick={closeModal}
-                disabled={saving}
-                className="px-4 py-2 text-sm text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white disabled:opacity-50 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-lg transition-colors"
-              >
-                Annulla
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving || processingFiles || !form.data || !findValore(liste.inOut, form.inOut)}
-                className="px-4 py-2 text-sm font-medium bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
-              >
-                {saving ? "Salvataggio…" : "Salva"}
-              </button>
+            <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-700 rounded-b-2xl sticky bottom-0 z-10">
+              <div>
+                {isGiroAdd && (
+                  <button
+                    type="button"
+                    onClick={handleGirocontoBack}
+                    disabled={saving || createdGiroconto !== null}
+                    className="px-3 py-2 text-sm text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-200 dark:hover:bg-slate-600 rounded-lg transition-colors"
+                  >
+                    ← Indietro
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  disabled={saving}
+                  className="px-4 py-2 text-sm text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white disabled:opacity-50 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-lg transition-colors"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={
+                    saving ||
+                    processingFiles ||
+                    (isGiroAdd
+                      ? !form.data || !(parseFloat(form.importo) > 0)
+                      : isGiroEdit
+                        ? !(parseFloat(form.importo) > 0)
+                        : !form.data || !findValore(liste.inOut, form.inOut))
+                  }
+                  className={`px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm ${
+                    isGiro ? "bg-orange-500 hover:bg-orange-600" : "bg-emerald-600 hover:bg-emerald-700"
+                  }`}
+                >
+                  {saving ? "Salvataggio…" : "Salva"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -979,6 +1349,24 @@ export default function MovimentiTable({ movimenti, branca, canEdit, maxAttachme
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Toast notifica temporanea */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-md flex items-center gap-3 bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-lg border border-emerald-500 text-sm font-medium"
+        >
+          <span>✓ {toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-emerald-100 hover:text-white text-lg leading-none px-1"
+            aria-label="Chiudi notifica"
+          >
+            ×
+          </button>
         </div>
       )}
     </>
