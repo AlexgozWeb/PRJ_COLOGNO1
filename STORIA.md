@@ -85,6 +85,12 @@ Revisione di sicurezza dell'app e correzioni:
 - **Intestazioni HTTP** (`362434c`, v2.4.2): `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Strict-Transport-Security`, `Permissions-Policy`.
 - **v3.0.0**: versione stabile con store Blob multipli (uno per ambiente) e correzioni di sicurezza.
 
+## 14. Giroconto tra branche e sicurezza Next.js (15/12/2026, v3.1.0)
+- **Giroconto tra branche** (`44a6130`, `769eec8`, `c86e4dc`): pulsante arancione «+ Effettua Giroconto» con flusso guidato in due passi, verifica concorrente degli ID Nota al salvataggio (con aggiornamento automatico su conflitto), doppia scrittura atomica (Uscita su provenienza, Entrata su destinazione), campo Codice multilinea non modificabile con retrocompatibilità.
+- **Allegati, modifica e cancellazione sincronizzate**: copia/eliminazione automatica degli allegati su entrambi gli store Blob e colonna K, modifica di Modalità/Fondo/Importo/Note applicata a entrambe le scritture da qualsiasi lato, cancellazione sincronizzata di entrambe le righe nello «Storico Cancellazioni» e archiviazione di entrambi gli allegati.
+- **Suite di test automatici** (`c13fbe7`): 15 test di integrazione (`npm test`) su creazione, conflitti, modifica, allegati, cancellazione e sicurezza.
+- **Sicurezza Next.js** (`7db6fee`): aggiornamento di `next` ed `eslint-config-next` da `16.4.3` a `16.5.1` e configurazione `experimental.agentUpgrade: "security"`.
+
 ## Da fare / note aperte
 - Controllo dell'ID nota anche in modifica (PUT).
 - Backfill della colonna K per le note già con allegati.
