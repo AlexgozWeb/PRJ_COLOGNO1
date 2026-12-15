@@ -91,6 +91,12 @@ Revisione di sicurezza dell'app e correzioni:
 - **Suite di test automatici** (`c13fbe7`): 15 test di integrazione (`npm test`) su creazione, conflitti, modifica, allegati, cancellazione e sicurezza.
 - **Sicurezza Next.js** (`7db6fee`): aggiornamento di `next` ed `eslint-config-next` da `16.4.3` a `16.5.1` e configurazione `experimental.agentUpgrade: "security"`.
 
+## 15. Messaggio iniziale al login (15/12/2026, v3.2.0)
+- **Sezione Admin «📢 Messaggio iniziale»** (`19d0c11`): switch ATTIVO/DISATTIVO, campo Titolo, editor rich-text completo (grassetto, corsivo, sottolineato, font, dimensione, colore, elenchi, allineamento, link, separatore, selettore emoji, pulisci formattazione) con anteprima e sanitizzazione HTML salvata in `Impostazioni`.
+- **Colonna «Messaggio Iniziale» (`Permessi!J`)**: gestita in lettura/scrittura dalle API `/api/admin/permessi` e editabile nel pannello Admin (default `FALSE` per i nuovi utenti; attivazione/disattivazione massiva tramite switch).
+- **Popup al login su `/dashboard`**: mostrato solo se abilitato e con flag `TRUE` in `Permessi` (admin non presenti in `Permessi` esclusi); chiusura per la sessione corrente senza spunta oppure disattivazione permanente per utente con «Non mostrare più».
+- **Test automatici**: aggiunti 6 test di integrazione (`tests/messaggio-iniziale.test.mjs`, totale 21/21 test verdi).
+
 ## Da fare / note aperte
 - Controllo dell'ID nota anche in modifica (PUT).
 - Backfill della colonna K per le note già con allegati.
