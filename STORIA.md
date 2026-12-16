@@ -103,6 +103,11 @@ Revisione di sicurezza dell'app e correzioni:
 - **Freschezza dati e cache report** (`06adf06`): disabilitato prefetch/cache sui link e sulle pagine `/report/*`, aggiunta `revalidatePath("/report", "layout")` su movimenti e giroconti, e sync automatico `no-store` all'ingresso/rientro pagina.
 - **Test automatici**: aggiunte le suite `tests/report-prima-nota.test.mjs` (6 test) e `tests/report-stato-branche.test.mjs` (4 test), per un totale di **31/31** test verdi.
 
+## 17. Galleria Messaggi Iniziali a 6 slot e tabelle compatte (16/12/2026, v3.5.0)
+- **Galleria Messaggi Iniziali a 6 slot e carosello al login** (`0d6aee2`): tab `"Messaggi Iniziali"` (`POSIZIONE | SLOT | ATTIVO | TITOLO | TESTO_HTML | IMMAGINE_URL | AGGIORNATO_DA | AGGIORNATO_IL`) con migrazione one-time da `Impostazioni`, griglia 2×3 in Admin con editor modale rich-text/emoji, mini-switch per singolo slot, riordinamento `←`/`→` con salvataggio fisico `1..6`, anteprima galleria e modale carosello su `/dashboard`.
+- **Tabelle movimenti e storico compatte con popover Codice/Note** (`83c6b1c`): badge e colonne compatte senza ritorno a capo (`In/Out`, `Modalità`, `Fondo`, `Status`), troncamento su singola riga anche per `Codice`, e componente `TruncatedCellPopover` (hover mouse su desktop + pressione prolungata su mobile) per visualizzare il contenuto completo in sovraimpressione solo quando troncato o multiriga.
+- **Test automatici**: `tests/messaggio-iniziale.test.mjs` estesa a 7 test su 6 slot, migrazione, layout e carosello (**32/32** test verdi).
+
 ## Da fare / note aperte
 - Controllo dell'ID nota anche in modifica (PUT).
 - Backfill della colonna K per le note già con allegati.
