@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server"
+import { revalidatePath } from "next/cache"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { getConfig, isAdmin, getUserPermessi, getAnnoAttivoName, getListeValori } from "@/lib/config"
@@ -9,6 +10,14 @@ import { logError } from "@/lib/logger"
 import { Branca } from "@/types"
 
 const BRANCHE_VALIDE: Branca[] = ['LC', 'CdA', 'EG', 'Novi', 'Clan', 'CoCa', 'Gruppo']
+
+function invalidateReports() {
+  try {
+    revalidatePath("/report", "layout")
+  } catch {
+    // fuori dal contesto richiesta Next.js (es. test unitari)
+  }
+}
 
 async function checkAuth(branca: Branca, requireWrite = false) {
   const session = await getServerSession(authOptions)
@@ -87,6 +96,7 @@ export async function POST(
     if (!config.annoAttivo) return errResponse("Anno attivo non configurato")
 
     const { idNota } = await addMovimento(config.annoAttivo, branca as Branca, body, auth.email)
+    invalidateReports()
     return Response.json({ success: true, idNota })
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Errore interno"
@@ -126,6 +136,7 @@ export async function PUT(
     }
 
     await updateMovimento(config.annoAttivo, branca as Branca, rowNumber, data, auth.email)
+    invalidateReports()
     return Response.json({ success: true })
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Errore interno"
@@ -171,6 +182,7 @@ export async function DELETE(
       }
     }
 
+    invalidateReports()
     return Response.json({ success: true, warning })
   } catch (e) {
     if (e instanceof StaleRowError) return errResponse(e.message, 409)

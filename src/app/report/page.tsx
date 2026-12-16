@@ -23,6 +23,7 @@ export default async function ReportPage() {
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-5">
           <Link
             href="/report/prima-nota"
+            prefetch={false}
             className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm p-4 sm:p-6 hover:shadow-lg transition-all border-l-4 border-l-indigo-400 block group"
           >
             <div className="flex items-center gap-3">
@@ -34,6 +35,7 @@ export default async function ReportPage() {
           </Link>
           <Link
             href="/report/dettaglio"
+            prefetch={false}
             className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm p-4 sm:p-6 hover:shadow-lg transition-all border-l-4 border-l-sky-500 block group"
           >
             <div className="flex items-center gap-3">

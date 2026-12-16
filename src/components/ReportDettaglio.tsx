@@ -35,6 +35,25 @@ const selectCls =
 
 const DEPTH_PADDING_PX = [28, 52, 76, 100]
 
+async function fetchFreshData(targetFileId: string): Promise<{
+  fileName: string
+  branche: string[]
+  righe: ReportDettaglioRiga[]
+}> {
+  const res = await fetch(`/api/report/dettaglio?fileId=${encodeURIComponent(targetFileId)}`, {
+    cache: "no-store",
+  })
+  const payload = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(payload.error || `Errore nel caricamento del file (HTTP ${res.status})`)
+  }
+  return {
+    fileName: typeof payload.fileName === "string" ? payload.fileName : "",
+    branche: Array.isArray(payload.branche) ? payload.branche : [],
+    righe: Array.isArray(payload.righe) ? payload.righe : [],
+  }
+}
+
 export default function ReportDettaglio({
   righe: initialRighe,
   branche: initialBranche,
@@ -43,7 +62,7 @@ export default function ReportDettaglio({
   selectedId,
   selectedName,
 }: Props) {
-  // Dati correntemente mostrati nel report (aggiornati da Refresh per Anno/Date)
+  // Dati correntemente mostrati nel report (aggiornati da Refresh per Anno/Date o refresh manuale)
   const [currentRighe, setCurrentRighe] = useState<ReportDettaglioRiga[]>(initialRighe)
   const [currentBranche, setCurrentBranche] = useState<string[]>(initialBranche)
   const [appliedFileId, setAppliedFileId] = useState(selectedId)
@@ -71,12 +90,15 @@ export default function ReportDettaglio({
 
   // Stato Refresh manuale e modale di errore bloccante
   const [refreshing, setRefreshing] = useState(false)
+  const [syncStatus, setSyncStatus] = useState<string | null>(null)
   const [blockingError, setBlockingError] = useState<string | null>(null)
 
   const dataDaRef = useRef<HTMLInputElement>(null)
   const dataARef = useRef<HTMLInputElement>(null)
   const brancaMenuRef = useRef<HTMLDivElement>(null)
   const tutteCheckboxRef = useRef<HTMLInputElement>(null)
+  const appliedFileIdRef = useRef(selectedId)
+  const currentBrancheRef = useRef<string[]>(initialBranche)
 
   const draftFileName = useMemo(
     () => bilanci.find(b => b.id === draftFileId)?.name ?? appliedFileName,
@@ -89,6 +111,51 @@ export default function ReportDettaglio({
   useEffect(() => {
     syncBiennioSessionStorage(draftBiennio)
   }, [draftBiennio])
+
+  useEffect(() => {
+    appliedFileIdRef.current = appliedFileId
+  }, [appliedFileId])
+
+  // Ricarica sempre dati freschi da Google Sheets all'ingresso/rientro (anche con Indietro/Client Cache)
+  useEffect(() => {
+    let cancelled = false
+
+    async function syncLatest(targetId: string) {
+      if (!targetId) return
+      try {
+        const fresh = await fetchFreshData(targetId)
+        if (cancelled || appliedFileIdRef.current !== targetId) return
+        const prevBranche = currentBrancheRef.current
+        currentBrancheRef.current = fresh.branche
+        setCurrentBranche(fresh.branche)
+        setCurrentRighe(fresh.righe)
+        if (fresh.fileName) setAppliedFileName(fresh.fileName)
+        setSelectedBranche(prev => {
+          const wereAll = prevBranche.length > 0 && prev.length === prevBranche.length
+          if (wereAll) return fresh.branche
+          const nextSet = new Set(fresh.branche)
+          const kept = prev.filter(b => nextSet.has(b))
+          return kept.length > 0 ? kept : fresh.branche
+        })
+      } catch {
+        // Il sync silenzioso all'ingresso non blocca la UI iniziale
+      }
+    }
+
+    void syncLatest(selectedId)
+
+    function handlePageShow(e: PageTransitionEvent) {
+      if (e.persisted && appliedFileIdRef.current) {
+        void syncLatest(appliedFileIdRef.current)
+      }
+    }
+
+    window.addEventListener("pageshow", handlePageShow)
+    return () => {
+      cancelled = true
+      window.removeEventListener("pageshow", handlePageShow)
+    }
+  }, [selectedId])
 
   // Chiusura menu Branche su click esterno o Escape
   useEffect(() => {
@@ -137,6 +204,7 @@ export default function ReportDettaglio({
     setDraftDataA("")
     setDataDaInvalid(false)
     setDataAInvalid(false)
+    setSyncStatus(null)
     if (dataDaRef.current) dataDaRef.current.value = ""
     if (dataARef.current) dataARef.current.value = ""
   }
@@ -144,6 +212,7 @@ export default function ReportDettaglio({
   function handleDateChange(which: "da" | "a", el: HTMLInputElement) {
     const val = el.value
     const bad = Boolean(el.validity?.badInput)
+    setSyncStatus(null)
     if (which === "da") {
       setDraftDataDa(val)
       setDataDaInvalid(bad)
@@ -154,6 +223,7 @@ export default function ReportDettaglio({
   }
 
   function clearDate(which: "da" | "a") {
+    setSyncStatus(null)
     if (which === "da") {
       setDraftDataDa("")
       setDataDaInvalid(false)
@@ -166,7 +236,7 @@ export default function ReportDettaglio({
   }
 
   async function handleRefresh() {
-    if (!isDirty || refreshing) return
+    if (refreshing) return
 
     const badDa = Boolean(dataDaRef.current?.validity?.badInput) || dataDaInvalid
     const badA = Boolean(dataARef.current?.validity?.badInput) || dataAInvalid
@@ -185,51 +255,44 @@ export default function ReportDettaglio({
       return
     }
 
-    if (draftFileId === appliedFileId) {
+    const fileChanged = draftFileId !== appliedFileId
+    setRefreshing(true)
+    setSyncStatus(null)
+    try {
+      const fresh = await fetchFreshData(draftFileId)
+      const prevBranche = currentBrancheRef.current
+      currentBrancheRef.current = fresh.branche
+
+      setCurrentBranche(fresh.branche)
+      setCurrentRighe(fresh.righe)
+      setSelectedBranche(prev => {
+        const wereAll = prevBranche.length > 0 && prev.length === prevBranche.length
+        if (wereAll) return fresh.branche
+        const nextSet = new Set(fresh.branche)
+        const kept = prev.filter(b => nextSet.has(b))
+        return kept.length > 0 ? kept : fresh.branche
+      })
+
+      appliedFileIdRef.current = draftFileId
+      setAppliedFileId(draftFileId)
+      setAppliedFileName(fresh.fileName || draftFileName)
       setAppliedDataDa(draftDataDa)
       setAppliedDataA(draftDataA)
-      setChiusi(new Set())
-      return
-    }
-
-    setRefreshing(true)
-    try {
-      const res = await fetch(`/api/report/dettaglio?fileId=${encodeURIComponent(draftFileId)}`, {
-        cache: "no-store",
-      })
-      const payload = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        throw new Error(payload.error || `Errore nel caricamento del file (HTTP ${res.status})`)
+      if (fileChanged) {
+        setChiusi(new Set())
       }
 
-      const nextBranche: string[] = Array.isArray(payload.branche) ? payload.branche : []
-      const nextRighe: ReportDettaglioRiga[] = Array.isArray(payload.righe) ? payload.righe : []
-      const nextFileName = typeof payload.fileName === "string" ? payload.fileName : draftFileName
-
-      setCurrentBranche(nextBranche)
-      setCurrentRighe(nextRighe)
-      setSelectedBranche(prev => {
-        if (allBrancheSelected) return nextBranche
-        const nextSet = new Set(nextBranche)
-        const kept = prev.filter(b => nextSet.has(b))
-        return kept.length > 0 ? kept : nextBranche
-      })
-
-      setAppliedFileId(draftFileId)
-      setAppliedFileName(nextFileName)
-      setAppliedDataDa(draftDataDa)
-      setAppliedDataA(draftDataA)
-      setChiusi(new Set())
-
-      if (typeof window !== "undefined") {
+      if (fileChanged && typeof window !== "undefined") {
         const nextUrl =
           draftFileId === annoAttivoId
             ? "/report/dettaglio"
             : `/report/dettaglio?fileId=${encodeURIComponent(draftFileId)}`
         window.history.replaceState(null, "", nextUrl)
       }
+
+      setSyncStatus("Dati aggiornati ✓")
     } catch (e) {
-      setBlockingError(e instanceof Error ? e.message : "Errore imprevisto durante il caricamento del file.")
+      setBlockingError(e instanceof Error ? e.message : "Errore imprevisto durante l'aggiornamento del report.")
     } finally {
       setRefreshing(false)
     }
@@ -475,26 +538,26 @@ export default function ReportDettaglio({
             </div>
           </div>
 
-          {/* Pulsante Refresh circolare accanto alle date */}
+          {/* Pulsante Refresh circolare sempre attivo accanto alle date */}
           <div className="flex items-center gap-2 pb-0.5">
             <button
               type="button"
               onClick={handleRefresh}
-              disabled={!isDirty || refreshing}
-              aria-label="Applica filtri Anno e Date"
+              disabled={refreshing}
+              aria-label="Aggiorna dati e filtri del report"
               title={
                 refreshing
                   ? "Aggiornamento in corso..."
                   : isDirty
-                    ? "Applica filtri Anno e Date al report"
-                    : "Modifica Anno o Date per abilitare l'aggiornamento"
+                    ? "Applica filtri Anno/Date e aggiorna i dati"
+                    : "Aggiorna i dati da Google Sheets"
               }
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
-                isDirty && !refreshing
-                  ? "bg-sky-400 hover:bg-sky-500 active:scale-95 text-white border-b-2 border-l-2 border-sky-600/70 shadow-md cursor-pointer"
-                  : refreshing
-                    ? "bg-sky-400 text-white shadow cursor-wait"
-                    : "bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 border border-slate-300 dark:border-slate-600 cursor-not-allowed opacity-65"
+              className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-all ${
+                refreshing
+                  ? "bg-sky-400 text-white shadow cursor-wait"
+                  : isDirty
+                    ? "bg-sky-400 hover:bg-sky-500 active:scale-95 text-white border-b-2 border-l-2 border-sky-600/70 shadow-md ring-2 ring-amber-400 ring-offset-2 dark:ring-offset-slate-800 cursor-pointer"
+                    : "bg-sky-400 hover:bg-sky-500 active:scale-95 text-white border-b-2 border-l-2 border-sky-600/70 shadow-md cursor-pointer"
               }`}
             >
               <svg
@@ -510,6 +573,12 @@ export default function ReportDettaglio({
                 {/* Freccia inferiore verso destra */}
                 <path d="M17.65 14A6 6 0 0 1 12 18c-1.66 0-3.14-.69-4.22-1.78L11 13H4v7l2.35-2.35A7.96 7.96 0 0 0 12 20a8 8 0 0 0 7.75-6h-2.1Z" />
               </svg>
+              {isDirty && !refreshing && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 border-2 border-white dark:border-slate-800"
+                />
+              )}
             </button>
           </div>
 
@@ -626,10 +695,16 @@ export default function ReportDettaglio({
                 : "Tutte le date"}
           </strong>
         </span>
-        {isDirty && (
+        {isDirty ? (
           <span className="text-sky-600 dark:text-sky-400 font-medium">
             Filtri Anno/Date modificati: premi ↻ per aggiornare
           </span>
+        ) : (
+          syncStatus && (
+            <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+              {syncStatus}
+            </span>
+          )
         )}
       </div>
 

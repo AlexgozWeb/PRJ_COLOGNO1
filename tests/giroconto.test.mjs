@@ -354,6 +354,7 @@ const origLoad = Module._load
 Module._load = function loadWithMocks(request, parent, isMain) {
   if (request === "next-auth") return fakeNextAuth
   if (request === "next/server") return fakeNextServer
+  if (request === "next/cache") return { revalidatePath: () => {}, revalidateTag: () => {} }
   if (request === "@vercel/blob") return fakeVercelBlob
 
   try {

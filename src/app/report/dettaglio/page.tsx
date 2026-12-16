@@ -1,4 +1,5 @@
 export const instant = false
+export const prefetch = "force-disabled"
 
 import { getServerSession } from "next-auth"
 import { connection } from "next/server"

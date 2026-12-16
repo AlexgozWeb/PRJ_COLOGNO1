@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server"
+import { revalidatePath } from "next/cache"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { getConfig, isAdmin, getUserPermessi, getListeValori, getAnnoAttivoName } from "@/lib/config"
@@ -19,6 +20,14 @@ import { logError } from "@/lib/logger"
 import { BRANCHE, Branca } from "@/types"
 
 const ID_NOTA_RE = /^[A-Za-z0-9_-]{1,40}$/
+
+function invalidateReports() {
+  try {
+    revalidatePath("/report", "layout")
+  } catch {
+    // fuori dal contesto richiesta Next.js (es. test unitari)
+  }
+}
 
 function errResponse(msg: string, status = 500) {
   return Response.json({ error: msg }, { status })
@@ -153,6 +162,7 @@ export async function POST(req: NextRequest) {
       auth.email
     )
 
+    invalidateReports()
     return Response.json({ success: true, ...result })
   } catch (e) {
     if (e instanceof GirocontoConflictError) {
@@ -228,6 +238,7 @@ export async function PUT(req: NextRequest) {
       auth.email
     )
 
+    invalidateReports()
     return Response.json({ success: true, ...result })
   } catch (e) {
     if (e instanceof StaleRowError) return errResponse(e.message, 409)
@@ -321,6 +332,7 @@ export async function DELETE(req: NextRequest) {
       })
     }
 
+    invalidateReports()
     return Response.json({ success: true, ref, otherBranca, otherIdNota, warning })
   } catch (e) {
     if (e instanceof StaleRowError) return errResponse(e.message, 409)
