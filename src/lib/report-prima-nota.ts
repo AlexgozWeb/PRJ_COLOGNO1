@@ -79,14 +79,17 @@ export function parseBiennioFromFileName(fileName: string): Biennio | null {
   return null
 }
 
-/** Aggiorna la variabile temporanea di sessione `biennio_report_prima_nota`. */
-export function syncBiennioSessionStorage(biennio: Biennio | null): void {
+/** Aggiorna la variabile temporanea di sessione del biennio (default `biennio_report_prima_nota`). */
+export function syncBiennioSessionStorage(
+  biennio: Biennio | null,
+  storageKey: string = BIENNIO_SESSION_KEY
+): void {
   if (typeof window === "undefined") return
   try {
     if (biennio) {
-      window.sessionStorage.setItem(BIENNIO_SESSION_KEY, biennio.serialized)
+      window.sessionStorage.setItem(storageKey, biennio.serialized)
     } else {
-      window.sessionStorage.removeItem(BIENNIO_SESSION_KEY)
+      window.sessionStorage.removeItem(storageKey)
     }
   } catch {
     // sessionStorage può non essere disponibile

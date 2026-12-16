@@ -1,6 +1,7 @@
 import { getSheetsClient } from "./google-auth"
 import { Movimento, MovimentoStorico, Branca, BRANCA_CODICE } from "@/types"
 import { formatGirocontoCodice, parseGirocontoCodice, getContropartita, isSameGiroconto, GirocontoRef } from "./giroconto"
+import { createEmptyRimanenze, parseRimanenzeControlloRows, RimanenzeInizioAnno } from "./report-stato-branche"
 
 
 function parseImporto(raw: string): number {
@@ -174,6 +175,27 @@ export async function getBrancheDisponibili(spreadsheetId: string, branche: Bran
     return new Set(branche.filter(b => titles.has(b.toLowerCase())))
   } catch {
     return new Set(branche)
+  }
+}
+
+// Legge la situazione di inizio anno (Rimanenze per branca e metodo) dal foglio "Controllo" (righe 2-5)
+export async function getRimanenzeInizioAnno(spreadsheetId: string): Promise<RimanenzeInizioAnno> {
+  try {
+    const sheets = getSheetsClient()
+    const meta = await sheets.spreadsheets.get({ spreadsheetId, fields: "sheets.properties.title" })
+    const title = (meta.data.sheets || [])
+      .map(s => s.properties?.title || "")
+      .find(t => t.trim().toLowerCase() === "controllo")
+    if (!title) return createEmptyRimanenze(false)
+
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `'${title}'!A1:AC6`,
+      valueRenderOption: "UNFORMATTED_VALUE",
+    })
+    return parseRimanenzeControlloRows((res.data.values || []) as unknown[][])
+  } catch {
+    return createEmptyRimanenze(false)
   }
 }
 
