@@ -32,6 +32,18 @@ export default async function ReportPage() {
               </span>
             </div>
           </Link>
+          <Link
+            href="/report/dettaglio"
+            className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm p-4 sm:p-6 hover:shadow-lg transition-all border-l-4 border-l-sky-500 block group"
+          >
+            <div className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/icon-prima-nota.png" alt="" width={40} height={40} className="w-10 h-10 flex-shrink-0" />
+              <span className="font-bold text-slate-800 dark:text-slate-100 text-base group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
+                Report Dettaglio
+              </span>
+            </div>
+          </Link>
         </div>
       </main>
     </div>
