@@ -10,7 +10,9 @@ import { BRANCHE } from "@/types"
 import AppHeader from "@/components/AppHeader"
 import ReportDettaglio, { ReportDettaglioRiga } from "@/components/ReportDettaglio"
 
-export default async function ReportDettaglioPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function ReportDettaglioPage(props: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const searchParams = await props.searchParams
   await connection()
   const session = await getServerSession(authOptions)
@@ -25,13 +27,24 @@ export default async function ReportDettaglioPage(props: { searchParams: Promise
     const disponibili = await getBrancheDisponibili(fileId, BRANCHE)
     const presenti = BRANCHE.filter(b => disponibili.has(b))
     branche = presenti
-    const per = await Promise.all(presenti.map(async b => {
-      const movs = await getMovimenti(fileId, b).catch(() => [])
-      return movs.map(m => ({ branca: b as string, inOut: m.inOut, modalita: m.modalita, fondo: m.fondo, importo: m.importo }))
-    }))
+    const per = await Promise.all(
+      presenti.map(async b => {
+        const movs = await getMovimenti(fileId, b).catch(() => [])
+        return movs.map(m => ({
+          branca: b as string,
+          data: m.data,
+          inOut: m.inOut,
+          modalita: m.modalita,
+          fondo: m.fondo,
+          note: m.note,
+          importo: m.importo,
+        }))
+      })
+    )
     righe = per.flat()
   }
   const annoName = await getAnnoAttivoName(fileId)
+  const selectedName = bilanci.find(b => b.id === fileId)?.name || annoName
 
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-900">
@@ -42,13 +55,14 @@ export default async function ReportDettaglioPage(props: { searchParams: Promise
         {annoName && <span className="text-sm text-slate-300 hidden sm:inline">{annoName}</span>}
       </AppHeader>
 
-      <main className="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-8">
+      <main className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-8">
         <ReportDettaglio
           righe={righe}
           branche={branche}
           bilanci={bilanci.map(b => ({ id: b.id, name: b.name }))}
           annoAttivoId={config.annoAttivo}
           selectedId={fileId}
+          selectedName={selectedName}
         />
       </main>
     </div>
