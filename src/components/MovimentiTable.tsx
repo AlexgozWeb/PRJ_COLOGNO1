@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { Movimento, Branca, BRANCA_LABELS, ListeValori, ValoreLista } from "@/types"
 import { compressImage, rotateImage, isImage } from "@/lib/imageTools"
 import { parseGirocontoCodice } from "@/lib/giroconto"
+import TruncatedCellPopover from "./TruncatedCellPopover"
 
 interface PendingItem {
   file: File
@@ -680,30 +681,30 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
             <table className="w-full text-xs min-w-[780px]">
               <thead>
                 <tr className="bg-slate-700 text-white">
-                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide">#</th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap">#</th>
                   <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap">ID Nota</th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide">Data</th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide">In/Out</th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide">Modalità</th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide">Fondo</th>
-                  <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide">Importo</th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide">Codice</th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide">Note</th>
-                  <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide">Status</th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap">Data</th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap">In/Out</th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap">Modalità</th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap">Fondo</th>
+                  <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide whitespace-nowrap">Importo</th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap">Codice</th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap">Note</th>
+                  <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide whitespace-nowrap">Status</th>
                   <th className={`px-3 py-3 ${canEdit ? "w-20" : "w-14"}`}></th>
                 </tr>
               </thead>
               <tbody>
                 {movimenti.map((m, idx) => (
                   <tr key={m.id} className={`border-t border-slate-100 dark:border-slate-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-900/20 transition-colors ${idx % 2 === 0 ? "bg-white dark:bg-slate-800" : "bg-slate-50/60 dark:bg-slate-700/50"}`}>
-                    <td className="px-3 py-3 text-slate-400 dark:text-slate-500 font-mono">{m.numero}</td>
+                    <td className="px-3 py-3 text-slate-400 dark:text-slate-500 font-mono whitespace-nowrap">{m.numero}</td>
                     <td className="px-3 py-3 text-slate-500 dark:text-slate-400 font-mono text-xs whitespace-nowrap">{m.idNota || <span className="text-slate-300 dark:text-slate-600">—</span>}</td>
                     <td className="px-3 py-3 text-slate-700 dark:text-slate-200 whitespace-nowrap font-medium">{m.data}</td>
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-3 whitespace-nowrap">
                       {m.inOut ? (
                         <span
                           style={chipStyle(liste.inOut, m.inOut)}
-                          className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                          className={`inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full ${
                             chipStyle(liste.inOut, m.inOut)
                               ? ""
                               : m.inOut === "Entrata"
@@ -715,19 +716,19 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
                         </span>
                       ) : <span className="text-slate-300 dark:text-slate-600">—</span>}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-3 whitespace-nowrap">
                       {m.modalita ? (
                         <span
                           style={chipStyle(liste.modalita, m.modalita)}
-                          className={`text-xs font-semibold px-2 py-0.5 rounded-full ${chipStyle(liste.modalita, m.modalita) ? "" : "text-slate-600 dark:text-slate-300"}`}
+                          className={`inline-block whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full ${chipStyle(liste.modalita, m.modalita) ? "" : "text-slate-600 dark:text-slate-300"}`}
                         >{m.modalita}</span>
                       ) : <span className="text-slate-300 dark:text-slate-600">—</span>}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-3 py-3 whitespace-nowrap">
                       {m.fondo ? (
                         <span
                           style={chipStyle(liste.fondo, m.fondo)}
-                          className={`px-2 py-0.5 rounded-full font-medium ${chipStyle(liste.fondo, m.fondo) ? "" : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300"}`}
+                          className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-full font-medium ${chipStyle(liste.fondo, m.fondo) ? "" : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300"}`}
                         >{m.fondo}</span>
                       ) : <span className="text-slate-300 dark:text-slate-600">—</span>}
                     </td>
@@ -736,19 +737,28 @@ export default function MovimentiTable({ movimenti, branca, otherBranche, canEdi
                     }`}>
                       {m.importo === 0 ? "0.00 €" : `${m.inOut === "Uscita" ? "−" : "+"}${fmt(m.importo)} €`}
                     </td>
-                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300 font-mono whitespace-pre-line">{m.codice === "---" ? "" : m.codice}</td>
-                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300 max-w-[180px] truncate">
-                      <span className="flex items-center gap-1">
-                        {m.note}
-                      </span>
+                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300">
+                      <TruncatedCellPopover
+                        text={m.codice === "---" ? "" : m.codice}
+                        label="Codice"
+                        maxWidthClass="max-w-[160px]"
+                        mono
+                      />
                     </td>
-                    <td className="px-3 py-3 text-center">
+                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300">
+                      <TruncatedCellPopover
+                        text={m.note}
+                        label="Note"
+                        maxWidthClass="max-w-[180px]"
+                      />
+                    </td>
+                    <td className="px-3 py-3 text-center whitespace-nowrap">
                       {(() => {
                         const s = statusFromMovimento(m)
                         return s === "OK!" ? (
-                          <span className="inline-block font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">OK</span>
+                          <span className="inline-block whitespace-nowrap font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">OK</span>
                         ) : (
-                          <span className="inline-block font-semibold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300">{s}</span>
+                          <span className="inline-block whitespace-nowrap font-semibold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300">{s}</span>
                         )
                       })()}
                     </td>
