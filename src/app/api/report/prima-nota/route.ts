@@ -5,7 +5,7 @@ import { listBilanci } from "@/lib/config"
 import { getBrancheDisponibili, getMovimenti } from "@/lib/sheets"
 import { logError } from "@/lib/logger"
 import { BRANCHE } from "@/types"
-import type { ReportDettaglioRiga } from "@/lib/report-dettaglio"
+import type { ReportRiga } from "@/lib/report-prima-nota"
 
 export async function GET(req: NextRequest) {
   let userEmail = ""
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     const perBranca = await Promise.all(
       presenti.map(async b => {
         const movs = await getMovimenti(fileId, b)
-        return movs.map<ReportDettaglioRiga>(m => ({
+        return movs.map<ReportRiga>(m => ({
           branca: b,
           data: m.data,
           inOut: m.inOut,
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     const msg = e instanceof Error ? e.message : "Errore interno nel caricamento del report"
     await logError({
       tipo: "Sheets",
-      route: "/api/report/dettaglio",
+      route: "/api/report/prima-nota",
       utente: userEmail || undefined,
       messaggio: msg,
       stack: e instanceof Error ? e.stack : undefined,

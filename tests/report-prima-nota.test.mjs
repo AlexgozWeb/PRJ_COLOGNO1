@@ -165,8 +165,8 @@ Module._load = function loadWithMocks(request, parent, isMain) {
 }
 
 const cjsRequire = createRequire(import.meta.url)
-const helper = cjsRequire(path.join(SRC_DIR, "lib", "report-dettaglio.ts"))
-const reportRoute = cjsRequire(path.join(SRC_DIR, "app", "api", "report", "dettaglio", "route.ts"))
+const helper = cjsRequire(path.join(SRC_DIR, "lib", "report-prima-nota.ts"))
+const reportRoute = cjsRequire(path.join(SRC_DIR, "app", "api", "report", "prima-nota", "route.ts"))
 
 beforeEach(() => {
   state.session = { user: { email: "utente@scout.it" } }
@@ -174,7 +174,7 @@ beforeEach(() => {
   state.logs = []
 })
 
-describe("Feature Report Dettaglio — Suite completa", () => {
+describe("Feature Report Prima Nota — Suite completa", () => {
   test("TC01: parseBiennioFromFileName estrae bienni validi e scarta nomi senza biennio", () => {
     const b1 = helper.parseBiennioFromFileName("Bilancio 2026-2027")
     assert.deepEqual(b1, {
@@ -344,19 +344,19 @@ describe("Feature Report Dettaglio — Suite completa", () => {
     )
   })
 
-  test("TC06: GET /api/report/dettaglio gestisce auth 401, fileId 400, caricamento 200 e logError 500", async () => {
+  test("TC06: GET /api/report/prima-nota gestisce auth 401, fileId 400, caricamento 200 e logError 500", async () => {
     state.session = null
-    const unauth = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/dettaglio?fileId=file-2026"))
+    const unauth = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/prima-nota?fileId=file-2026"))
     assert.equal(unauth.status, 401)
 
     state.session = { user: { email: "utente@scout.it" } }
-    const missingId = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/dettaglio"))
+    const missingId = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/prima-nota"))
     assert.equal(missingId.status, 400)
 
-    const unknownId = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/dettaglio?fileId=inesistente"))
+    const unknownId = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/prima-nota?fileId=inesistente"))
     assert.equal(unknownId.status, 400)
 
-    const okRes = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/dettaglio?fileId=file-2026"))
+    const okRes = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/prima-nota?fileId=file-2026"))
     assert.equal(okRes.status, 200)
     const body = await okRes.json()
     assert.equal(body.fileId, "file-2026")
@@ -375,10 +375,10 @@ describe("Feature Report Dettaglio — Suite completa", () => {
     assert.equal(body.righe[1].note, "Corde")
 
     state.throwSheetsError = true
-    const errRes = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/dettaglio?fileId=file-2026"))
+    const errRes = await reportRoute.GET(new FakeNextRequest("http://localhost/api/report/prima-nota?fileId=file-2026"))
     assert.equal(errRes.status, 500)
     assert.equal(state.logs.length, 1)
-    assert.equal(state.logs[0].route, "/api/report/dettaglio")
+    assert.equal(state.logs[0].route, "/api/report/prima-nota")
     assert.equal(state.logs[0].utente, "utente@scout.it")
   })
 })

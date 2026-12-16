@@ -1,15 +1,15 @@
-export const BIENNIO_SESSION_KEY = "biennio_report_dettaglio"
+export const BIENNIO_SESSION_KEY = "biennio_report_prima_nota"
 
-export type ReportDettaglioDim = "-" | "DATA" | "DESCRIZIONE" | "FONDO" | "MODALITA"
+export type ReportPrimaNotaDim = "-" | "DATA" | "DESCRIZIONE" | "FONDO" | "MODALITA"
 
-export const ALL_REPORT_DIMS: Exclude<ReportDettaglioDim, "-">[] = [
+export const ALL_REPORT_DIMS: Exclude<ReportPrimaNotaDim, "-">[] = [
   "DATA",
   "DESCRIZIONE",
   "FONDO",
   "MODALITA",
 ]
 
-export const DIM_LABELS: Record<Exclude<ReportDettaglioDim, "-">, string> = {
+export const DIM_LABELS: Record<Exclude<ReportPrimaNotaDim, "-">, string> = {
   DATA: "DATA",
   DESCRIZIONE: "DESCRIZIONE",
   FONDO: "FONDO",
@@ -18,7 +18,7 @@ export const DIM_LABELS: Record<Exclude<ReportDettaglioDim, "-">, string> = {
 
 export const SENZA_VALORE = "(non specificato)"
 
-export interface ReportDettaglioRiga {
+export interface ReportRiga {
   branca: string
   data: string
   inOut: string
@@ -79,7 +79,7 @@ export function parseBiennioFromFileName(fileName: string): Biennio | null {
   return null
 }
 
-/** Aggiorna la variabile temporanea di sessione `biennio_report_dettaglio`. */
+/** Aggiorna la variabile temporanea di sessione `biennio_report_prima_nota`. */
 export function syncBiennioSessionStorage(biennio: Biennio | null): void {
   if (typeof window === "undefined") return
   try {
@@ -196,11 +196,11 @@ export function validateReportRefreshFilters(input: {
 }
 
 export function filterRigheByDateRange(
-  righe: ReportDettaglioRiga[],
+  righe: ReportRiga[],
   appliedDataDa: string,
   appliedDataA: string,
   appliedBiennio: Biennio | null
-): ReportDettaglioRiga[] {
+): ReportRiga[] {
   const effectiveFrom = appliedDataDa || appliedBiennio?.minDate || ""
   const effectiveTo = appliedDataA || appliedBiennio?.maxDate || ""
   const hasExplicitFilter = appliedDataDa !== "" || appliedDataA !== ""
@@ -218,19 +218,19 @@ export interface GruppoDimensione {
   key: string
   label: string
   sortKey: string
-  rs: ReportDettaglioRiga[]
+  rs: ReportRiga[]
   tot: number
 }
 
-export function sommaImporti(rs: ReportDettaglioRiga[]): number {
+export function sommaImporti(rs: ReportRiga[]): number {
   return rs.reduce((s, r) => s + r.importo, 0)
 }
 
 export function raggruppaPerDimensione(
-  righe: ReportDettaglioRiga[],
-  dim: Exclude<ReportDettaglioDim, "-">
+  righe: ReportRiga[],
+  dim: Exclude<ReportPrimaNotaDim, "-">
 ): GruppoDimensione[] {
-  const groups = new Map<string, { label: string; sortKey: string; isEmpty: boolean; rs: ReportDettaglioRiga[] }>()
+  const groups = new Map<string, { label: string; sortKey: string; isEmpty: boolean; rs: ReportRiga[] }>()
 
   for (const r of righe) {
     let key: string
