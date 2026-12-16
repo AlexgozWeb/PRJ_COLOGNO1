@@ -97,6 +97,12 @@ Revisione di sicurezza dell'app e correzioni:
 - **Popup al login su `/dashboard`**: mostrato solo se abilitato e con flag `TRUE` in `Permessi` (admin non presenti in `Permessi` esclusi); chiusura per la sessione corrente senza spunta oppure disattivazione permanente per utente con «Non mostrare più».
 - **Test automatici**: aggiunti 6 test di integrazione (`tests/messaggio-iniziale.test.mjs`, totale 21/21 test verdi).
 
+## 16. Nuovi Report: Prima Nota avanzato e Stato Branche (16/12/2026, v3.3.0)
+- **Report Prima Nota rinnovato** (`1bf9a87`, `06adf06`, `25021ce`): layout a 2 righe con multi-selezione Branche, 4 livelli gerarchici a cascata (`DATA`, `DESCRIZIONE`, `FONDO`, `MODALITA'`) con esclusione progressiva e ordinamento cronologico/alfabetico, filtro intervallo date vincolato al biennio di competenza (variabile di sessione `biennio_report_prima_nota`), pulsante Refresh `↻` sempre attivo con modale di errore bloccante e caricamento fresco via `/api/report/prima-nota`.
+- **Nuovo Report Stato Branche** (`61cdb7a`): nuova pagina `/report/stato-branche` (e `/api/report/stato-branche`) con filtri Anno/Date/Refresh, dashboard **Totale Complessivo**, dashboard **Situazione di Inizio Anno (Rimanenze)** letta dal foglio `"Controllo"` (righe 2–5: Carta, Contanti, Totale e somma Gruppo), e griglia di dashboard per singola branca con **Cassa** (`Entrate − Uscite + Inizio Anno`), Entrate, Uscite e totali per metodo di pagamento.
+- **Freschezza dati e cache report** (`06adf06`): disabilitato prefetch/cache sui link e sulle pagine `/report/*`, aggiunta `revalidatePath("/report", "layout")` su movimenti e giroconti, e sync automatico `no-store` all'ingresso/rientro pagina.
+- **Test automatici**: aggiunte le suite `tests/report-prima-nota.test.mjs` (6 test) e `tests/report-stato-branche.test.mjs` (4 test), per un totale di **31/31** test verdi.
+
 ## Da fare / note aperte
 - Controllo dell'ID nota anche in modifica (PUT).
 - Backfill della colonna K per le note già con allegati.
