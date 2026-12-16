@@ -14,7 +14,11 @@ import AdminSection from "@/components/AdminSection"
 import Link from "next/link"
 import { getChatbotEnabled, getChatbotModel, getChatbotUsers, listChatbotModels } from "@/features/chatbot/settings"
 import ChatbotAdminToggle from "@/features/chatbot/AdminToggle"
-import { getWelcomeMessageConfig, getWelcomeMessageUsers } from "@/lib/welcome-message"
+import {
+  createEmptyWelcomeSlots,
+  getWelcomeMessageConfig,
+  getWelcomeMessageUsers,
+} from "@/lib/welcome-message"
 import MessaggioInizialeManager from "@/components/MessaggioInizialeManager"
 import { APP_VERSION_FULL, APP_COMMIT_MESSAGE } from "@/lib/version"
 
@@ -46,7 +50,7 @@ export default async function AdminPage() {
     getAnnoAttivoName(config.annoAttivo ?? ""),
     getRecentLogs(10),
     getListeValoriRighe().catch(() => ({ righe: [] as RigaListaValori[], palette: { testo: [], sfondo: [] } })),
-    getWelcomeMessageConfig().catch(() => ({ enabled: false, titolo: "", testo: "" })),
+    getWelcomeMessageConfig().catch(() => ({ enabled: false, slots: createEmptyWelcomeSlots() })),
     getWelcomeMessageUsers().catch(() => ({} as Record<string, boolean>)),
   ])
 

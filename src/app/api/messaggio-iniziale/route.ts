@@ -1,6 +1,6 @@
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
-import { getWelcomeMessageForUser, setWelcomeMessageUser } from "@/lib/welcome-message"
+import { getWelcomeMessagesForUser, setWelcomeMessageUser } from "@/lib/welcome-message"
 import { logError } from "@/lib/logger"
 
 export async function GET() {
@@ -9,8 +9,11 @@ export async function GET() {
   if (!email) return Response.json({ error: "Non autorizzato" }, { status: 401 })
 
   try {
-    const message = await getWelcomeMessageForUser(email)
-    return Response.json({ message }, { headers: { "Cache-Control": "no-store" } })
+    const messages = await getWelcomeMessagesForUser(email)
+    return Response.json(
+      { messages, message: messages[0] ?? null },
+      { headers: { "Cache-Control": "no-store" } }
+    )
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Errore interno"
     await logError({

@@ -182,3 +182,74 @@ export function clearWelcomeDismissStorage(): void {
     // sessionStorage può non essere disponibile
   }
 }
+
+export const WELCOME_SLOT_IDS = ["S1", "S2", "S3", "S4", "S5", "S6"] as const
+export type WelcomeSlotId = (typeof WELCOME_SLOT_IDS)[number]
+
+export interface WelcomeMessageSlot {
+  posizione: number
+  slot: WelcomeSlotId
+  attivo: boolean
+  titolo: string
+  testo: string
+  immagineUrl: string
+  aggiornatoDa: string
+  aggiornatoIl: string
+}
+
+export interface WelcomeMessageItem {
+  slot: WelcomeSlotId
+  posizione: number
+  titolo: string
+  testo: string
+  immagineUrl: string
+}
+
+export interface WelcomeMessageConfig {
+  enabled: boolean
+  slots: WelcomeMessageSlot[]
+}
+
+/** Restituisce i 6 slot predefiniti vuoti ordinati per posizione (1..6). */
+export function createEmptyWelcomeSlots(): WelcomeMessageSlot[] {
+  return WELCOME_SLOT_IDS.map((slot, idx) => ({
+    posizione: idx + 1,
+    slot,
+    attivo: false,
+    titolo: "",
+    testo: "",
+    immagineUrl: "",
+    aggiornatoDa: "",
+    aggiornatoIl: "",
+  }))
+}
+
+/** Verifica se uno slot contiene un messaggio configurato (titolo, testo o immagine). */
+export function isSlotConfigured(
+  slot: Pick<WelcomeMessageSlot, "titolo" | "testo" | "immagineUrl">
+): boolean {
+  return (
+    slot.titolo.trim().length > 0 ||
+    hasVisibleWelcomeText(slot.testo) ||
+    slot.immagineUrl.trim().length > 0
+  )
+}
+
+/** Estrae un'anteprima testuale compatta dal corpo HTML di uno slot. */
+export function extractWelcomePlainPreview(html: string, maxLen = 90): string {
+  const plain = sanitizeWelcomeHtml(html)
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/(p|div|li|h[1-6])>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (plain.length <= maxLen) return plain
+  return `${plain.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`
+}
+
